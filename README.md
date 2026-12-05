@@ -5,27 +5,27 @@
 <h1 align="center">Yapfast</h1>
 
 <p align="center">
-  <a href="https://github.com/yapfast/yapfast/releases/latest"><img src="https://img.shields.io/github/v/release/yapfast/yapfast?label=beta&color=f0b232" alt="The latest release, a beta"></a>
+  <a href="https://github.com/TonkyRaccoon/yapfast/releases/latest"><img src="https://img.shields.io/github/v/release/TonkyRaccoon/yapfast?include_prereleases&label=release&color=f0b232" alt="Latest release"></a>
   <a href="#get-started"><img src="https://img.shields.io/badge/Windows%20%7C%20Linux-0078D4" alt="Windows and Linux"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/yapfast/yapfast?color=blue" alt="License: GPL 3.0"></a>
-  <a href="https://yapfast.com/discord-invite"><img src="https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white" alt="Join the Yapfast Discord server"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/TonkyRaccoon/yapfast?color=blue" alt="License: GPL 3.0"></a>
+  <a href="https://github.com/yapfast/yapfast"><img src="https://img.shields.io/badge/upstream-yapfast%2Fyapfast-5865F2" alt="Upstream: yapfast/yapfast"></a>
 </p>
 
 <p align="center">
-  <b>A Discord client without the web browser.</b><br>
+  <b>A Discord client without the web browser — enhanced fork of <a href="https://github.com/yapfast/yapfast">yapfast/yapfast</a>.</b><br>
   About 30 MB of RAM idle, where Discord's app takes 720 MB (<a href="#measured-against-discord">measured as Vesktop</a>).
 </p>
 
 <p align="center">
-  Native app written in Rust · Voice, video and screen sharing
+  Native app written in Rust · Voice, video and screen sharing · Privacy-focused uploads &amp; faster profile loading
 </p>
 
 <p align="center">
-  <a href="#windows-10-and-11"><b>Download for Windows</b></a>
+  <a href="#windows-10-and-11"><b>Download for Windows (.exe)</b></a>
   &nbsp;·&nbsp;
-  <a href="#linux"><b>Download for Linux</b></a>
+  <a href="#linux"><b>Download for Linux (AppImage / Arch)</b></a>
   &nbsp;·&nbsp;
-  <a href="https://yapfast.com">yapfast.com</a>
+  <a href="https://github.com/TonkyRaccoon/yapfast/releases"><b>Releases</b></a>
 </p>
 
 <p align="center">
@@ -171,7 +171,7 @@ to another channel, from their menu or by dragging them there. Edit your server
 profile, and leave. Join a server by invite, from the + under your servers or a
 link in chat: the invite opens in Discord in your browser for now, and Yapfast
 takes over once you're in, with the server's onboarding and rules. Open a scheduled event from its link to mark yourself
-interested. Folders show up as they do in Discord.
+interested. Group servers into **server folders** by dragging them onto each other or choosing **Create folder** from a server's menu, move servers between folders with **Move to folder** or **Remove from folder**, customize names and colors in **Folder settings** (18 color swatches or your own hex color), and unpack them any time with **Dissolve folder**.
 
 <p align="center">
   <img src="assets/images/features/server-settings.webp" width="640" alt="Server Settings on a role's Display page: its name, a gold color picked, and its icon.">
@@ -207,14 +207,29 @@ interested. Folders show up as they do in Discord.
 - **Several accounts**: link as many as you like, and switch between them from your
   account card or manage them in a dialog, as Discord's own apps do.
 - **Notifications** that follow your Discord settings, muting for channels,
-  categories and servers, and unread markers. The inbox lists unread channels
+  categories, folders and servers, and unread markers. The inbox lists unread channels
   and your recent mentions, filtered by ping, jumping to their messages.
 - **Soft sounds** for joining, leaving, muting and messages, in six sets.
+
+### Enhancements in this fork
+
+- **Faster, resilient avatars and profiles**:
+  - Prioritized profile loading queues and non-blocking background avatar/banner prefetching so visible conversation lists and members appear promptly.
+  - Expanded in-memory CDN picture cache and 128-profile LRU, plus automatic retries on transient HTTP failures.
+  - One-click **Retry** buttons directly in profile headers, popouts, avatars, and failed image previews (**Retry preview**) instead of getting stuck with blank media.
+- **Privacy-focused file uploads & image prep** (**Settings → Messages**):
+  - **Randomize uploaded file names**: automatically replaces file names with a random hex ID while keeping the extension — plus inline **Rename** and **Randomize filename** buttons on every staged attachment tile.
+  - **Strip EXIF and metadata from uploaded images** (enabled by default): losslessly removes EXIF, XMP, IPTC, and embedded comments from PNG, JPEG, and WebP images before upload.
+  - **Compress oversized images before uploading**: automatically resizes and re-encodes static PNG, JPEG, and WebP images that exceed the room's upload size limit.
+- **Split, configurable disk cache** (**Settings → Advanced → DISK CACHE**):
+  - Keeps avatars and profile icons separate from heavy stickers and profile effects so cosmetics never evict profiles from disk.
+  - Configurable **Picture cache size limit** (16–512 MB) and one-click **Clear cache**.
+- **Full server folder management**:
+  - Create folders via drag-and-drop or **Create folder** in any server's right-click menu, reorganize with **Move to folder** and **Remove from folder**, rename or recolor via **Folder settings**, and **Dissolve folder**.
 
 ### Not there yet
 
 - Activities.
-- Making and changing server folders.
 - Captchas, sort of. If Discord asks for one while you link or join a server,
   Yapfast opens it in your browser, but I haven't hit one against real
   Discord yet, so who knows..
@@ -223,11 +238,9 @@ Use Discord in a browser for these until then; it has all of it, and you have a
 browser open anyway. [The Discord plan](docs/discord/README.md) has the rest, in the
 order I'm working on it.
 
-It's a beta, and it's what I use for Discord every day, so it had better
-be usable. Still, there are rough edges; when you hit one,
-[open an issue](https://github.com/yapfast/yapfast/issues) and I'll fix it, or
-come hang out on the [Yapfast Discord server](https://yapfast.com/discord-invite)
-and tell me there.
+It's a beta, and there are still rough edges; when you hit one in this fork,
+[open an issue](https://github.com/TonkyRaccoon/yapfast/issues), or check
+[upstream Yapfast](https://github.com/yapfast/yapfast).
 
 ### Not for you?
 
@@ -274,16 +287,15 @@ Don't want to take my word for it? Fair, the code's all right here.
 ### Windows 10 and 11
 
 1. Download `Yapfast-…-windows-x64-setup.exe` from the
-   [latest release](https://github.com/yapfast/yapfast/releases/latest).
+   [latest release](https://github.com/TonkyRaccoon/yapfast/releases/latest).
 2. Run it. It installs just for you, with no administrator prompt. The
    installer isn't signed yet, so SmartScreen may get nervous: choose **More
    info**, then **Run anyway**.
 3. Yapfast shows a QR code. On your phone, open Discord, go to **Settings →
    Scan QR Code**, and point the camera at it.
 
-Rather skip the installer? The release has a portable ZIP too: extract it and
-double-click `yapfast.exe`. On an ARM64 PC, such as a Snapdragon laptop, the
-portable ZIP for ARM64 is in the nightly builds for now; releases are x64 only.
+Rather skip the installer? The release has a portable ZIP too (`Yapfast-…-windows-x64.zip`): extract it and
+double-click `yapfast.exe`.
 
 Yapfast starts with Windows and waits in the tray, so messages and calls still
 reach you. Untick that in the installer, or turn it off later in **Settings →
@@ -292,14 +304,13 @@ Advanced**.
 ### Linux
 
 It runs great on both X11 and Wayland, screen sharing too (Hyprland here).
-Every release has two packages, on the
-[latest release](https://github.com/yapfast/yapfast/releases/latest):
+Every release has Linux packages on the
+[latest release](https://github.com/TonkyRaccoon/yapfast/releases/latest):
 
 - **AppImage**, `Yapfast-…-x86_64.AppImage`, for any distro with glibc 2.39
   or newer, like Ubuntu 24.04, Fedora 40 or Debian 13. Make it executable
   (`chmod +x`, or "Allow executing" in its properties) and run it. It adds
   itself to your app menu, and uses your own graphics driver, Mesa or NVIDIA.
-  The aarch64 AppImage, for ARM64, is in the nightly builds for now.
 - **Arch package**, `yapfast-…-x86_64.pkg.tar.zst`. Install it with
   `sudo pacman -U` and the file or its link. Rather build it yourself? The
   [PKGBUILD](packaging/arch/PKGBUILD) builds the release's tag from source.
@@ -315,7 +326,7 @@ It's one command (pretty sure, anyway :D), and you get the same Discord-only
 app the releases ship, in your launcher:
 
 ```sh
-nix profile add github:yapfast/yapfast#yapfast
+nix profile add github:TonkyRaccoon/yapfast#yapfast
 ```
 
 It compiles from source, so give it a few minutes. An older glibc and no Nix?
@@ -325,11 +336,9 @@ Then [build it yourself](#build-it-yourself).
 
 ### Updates
 
-Turn on **Check for updates** in **Settings → About**, and Yapfast tells you
-when a new release is out. The Windows installer's copy and the AppImage can
-then update themselves with **Update and restart**; they install only a
-release signed with Yapfast's key. Update the portable ZIP and the Arch
-package the way you installed them.
+Download newer builds directly from the
+[releases page](https://github.com/TonkyRaccoon/yapfast/releases) (upstream's
+signed self-updater targets `yapfast/yapfast` releases).
 
 ### macOS
 
@@ -337,22 +346,14 @@ Not yet, sorry :( I'd love to make one, but I don't own an Apple machine to
 test it on.
 
 <details>
-<summary><b>Nightly builds</b></summary>
+<summary><b>Automated builds</b></summary>
 
 <br>
 
-Want what's on `main` right now, without waiting for a release or building it
-yourself? Every now and then I put out a nightly build of the Discord-only app.
-They're on the [releases page](https://github.com/yapfast/yapfast/releases),
-marked **Pre-release**, newest first, each with a list of what changed:
-
-- **Windows:** the installer, or the portable ZIP for x64 or ARM64. Extract
-  the ZIP and double-click `yapfast.exe`.
-- **Linux:** the AppImage for x86_64 or aarch64. `chmod +x` it and run it.
-- **Arch Linux:** the `.pkg.tar.zst`. Install it with `sudo pacman -U` and the
-  file or its link.
-
-They're untested between releases, so expect the odd rough edge.
+The repository includes `.github/workflows/release.yml` to build the Windows
+(`.exe` installer and portable `.zip`) and Linux (`AppImage` and Arch
+`.pkg.tar.zst`) artifacts directly via GitHub Actions, either manually via
+`workflow_dispatch` or by pushing a `v*` tag.
 
 </details>
 
@@ -415,7 +416,7 @@ Serein draws with wgpu, which costs more memory before you've opened a single
 channel. Yapfast draws with iced, on the processor by default (WAY lighter) or
 the GPU if you ask. It also does Matrix (from source, for now), DeepFilterNet
 noise suppression on top of RNNoise, voice gates, and the cached GIF picker.
-It's still missing a few things, like activities and making server folders.
+It's still missing a few things, like activities.
 
 </details>
 

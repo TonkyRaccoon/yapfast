@@ -216,8 +216,11 @@ Yapfast is back, rather than showing an error.
   The rail applies the move immediately from the last known server list.
   The update replaces the `guild_folders` field. A failed save restores the
   previous arrangement unless Discord has since sent a newer one.
-  A folder's menu leaves out Discord's Move to and Folder Settings; what it
-  offers is in [Notification settings](#notification-settings).
+  A server's menu offers **Create folder** (or **Remove from folder** when
+  already inside one) and **Move to folder** when other folders exist.
+  A folder's menu offers **Folder settings** (to edit its name and pick a
+  color swatch, or dissolve the folder) and **Dissolve folder**, along with
+  the options in [Notification settings](#notification-settings).
 - A server out of reach in a Discord outage (`GUILD_DELETE` with
   `unavailable`, or READY listing it so) stays in the rail, faded, as last
   known, until its `GUILD_CREATE` brings it back. Only a `GUILD_DELETE`

@@ -407,7 +407,7 @@ impl Application {
     }
 
     /// Removes a Discord server from its enclosing rail folder.
-    pub(super) fn remove_from_folder(&mut self, server: String) -> Vec<Effect> {
+    pub(super) fn remove_from_folder(&self, server: String) -> Vec<Effect> {
         let Some(server_id) = crate::discord::parse_server(&server) else {
             return vec![];
         };

@@ -130,6 +130,7 @@ fn a_servers_menu_shows_and_changes_its_notifications() {
             "Hide muted channels",
             "Edit server profile",
             "Leave server",
+            "Create folder",
             "Copy link",
         ]
     );
@@ -1026,7 +1027,11 @@ fn a_folded_lists_own_choices_open_level_with_their_row_in_a_menu_with_art() {
         }
     });
     let _ = crate::place_menus::open_place_menu(&mut app, FOLDER, Point::new(100.0, 100.0), false);
-    let _ = app.update(Message::Menu(crate::menus::Event::Choose(3)));
+    let servers_row = labels(&app)
+        .iter()
+        .position(|label| label == "Servers")
+        .expect("Servers row");
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(servers_row)));
     let _ = app.update(Message::Menu(crate::menus::Event::SideOpen(0)));
     let first = app
         .win
@@ -1070,6 +1075,8 @@ fn a_folders_menu_changes_its_servers_together_and_lists_them() {
             "Mark folder as read",
             "Mute folder",
             "Notification settings",
+            "Folder settings",
+            "Dissolve folder",
             "Servers"
         ]
     );
@@ -1087,7 +1094,17 @@ fn a_folders_menu_changes_its_servers_together_and_lists_them() {
             ("Suppress all role @mentions".into(), Check::Box(true)),
         ]
     );
-    let servers = &app.win.menu.as_ref().unwrap().rows[3].submenu;
+    let servers = app
+        .win
+        .menu
+        .as_ref()
+        .unwrap()
+        .rows
+        .iter()
+        .find(|row| row.label == "Servers")
+        .expect("Servers row")
+        .submenu
+        .as_slice();
     assert_eq!(
         (servers[0].label.as_ref(), servers[0].subtitle.as_deref()),
         ("Test", Some("Only @mentions")),
@@ -1125,7 +1142,11 @@ fn a_folders_menu_changes_its_servers_together_and_lists_them() {
     // A right click on a server of its list opens that server's own
     // choices beside it, which change it alone and keep the menu open.
     open(&mut app);
-    let _ = app.update(Message::Menu(crate::menus::Event::Choose(3)));
+    let servers_row = labels(&app)
+        .iter()
+        .position(|label| label == "Servers")
+        .expect("Servers row");
+    let _ = app.update(Message::Menu(crate::menus::Event::Choose(servers_row)));
     let _ = app.update(Message::Menu(crate::menus::Event::SideOpen(0)));
     let side: Vec<(String, Check)> = app
         .win

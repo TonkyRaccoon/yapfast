@@ -889,11 +889,14 @@ pub(super) fn command(
                     let result = async {
                         let mut read = Vec::with_capacity(files.len());
                         for file in files {
-                            let name = file
-                                .path
-                                .file_name()
-                                .map(|name| name.to_string_lossy().into_owned())
-                                .unwrap_or_default();
+                            let name = if file.name.is_empty() {
+                                file.path
+                                    .file_name()
+                                    .map(|name| name.to_string_lossy().into_owned())
+                                    .unwrap_or_default()
+                            } else {
+                                file.name
+                            };
                             let data = tokio::fs::read(&file.path)
                                 .await
                                 .map_err(|_| format!("Yapfast could not read {name}."))?;

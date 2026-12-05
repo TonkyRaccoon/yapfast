@@ -366,6 +366,22 @@ impl Application {
         vec![]
     }
 
+    pub(super) fn randomize_staged(&mut self, index: usize) -> Vec<Effect> {
+        match self.state.selected.clone() {
+            Some(id) => self.randomize_staged_in(id, index),
+            None => vec![],
+        }
+    }
+
+    /// Replaces the filename of the staged file at `index` in `room` with a
+    /// random alphanumeric name, preserving its extension.
+    pub(super) fn randomize_staged_in(&mut self, room: String, index: usize) -> Vec<Effect> {
+        if let Some(staged) = self.state.staged.get_mut(&room) {
+            randomize_staged_at(staged, index);
+        }
+        vec![]
+    }
+
     /// Whether `room`'s slowmode still holds this account's next message,
     /// as Discord's client checks before sending: the message isn't sent,
     /// the draft stays, and the strip's countdown flashes.
@@ -501,10 +517,7 @@ impl Application {
             .get(&id)
             .into_iter()
             .flatten()
-            .map(|file| chat::OutgoingFile {
-                path: file.path.clone(),
-                spoiler: file.spoiler,
-            })
+            .map(chat::OutgoingFile::from_staged)
             .collect();
         if !files.is_empty()
             && !self
@@ -600,8 +613,9 @@ impl Application {
         else {
             return;
         };
+        let randomize = self.state.randomize_filenames;
         let staged = self.state.staged.entry(id).or_default();
-        self.state.notice = stage_files(staged, paths, limit);
+        self.state.notice = stage_files(staged, paths, limit, randomize);
     }
 
     /// Leave reply mode.
@@ -621,6 +635,7 @@ pub(super) fn stage_files(
     staged: &mut Vec<chat::Staged>,
     paths: Vec<PathBuf>,
     limit: u64,
+    randomize_names: bool,
 ) -> Option<String> {
     let mut problem = None;
     for path in paths {
@@ -632,11 +647,22 @@ pub(super) fn stage_files(
             break;
         }
         match chat::Staged::read(path, limit) {
-            Ok(file) => staged.push(file),
+            Ok(mut file) => {
+                if randomize_names {
+                    file.randomize_name();
+                }
+                staged.push(file);
+            }
             Err(error) => problem = problem.or(Some(error)),
         }
     }
     problem
+}
+
+pub(super) fn randomize_staged_at(staged: &mut [chat::Staged], index: usize) {
+    if let Some(file) = staged.get_mut(index) {
+        file.randomize_name();
+    }
 }
 
 /// A person an edited Discord message mentioned, as a candidate the edit's

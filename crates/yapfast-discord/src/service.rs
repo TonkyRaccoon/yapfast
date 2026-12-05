@@ -1021,7 +1021,7 @@ struct KeptServer {
 const LIVE_BACKLOG: usize = 256;
 /// Profiles are fetched again after this long; Discord limits how often.
 const PROFILE_AGE: Duration = Duration::from_secs(5 * 60);
-const PROFILES: usize = 32;
+const PROFILES: usize = 128;
 /// A server tag's card asks again after this long, as Discord's client does.
 const TAG_SERVER_AGE: Duration = Duration::from_secs(60);
 /// Discord's code for a server's profile it shows only to its members.

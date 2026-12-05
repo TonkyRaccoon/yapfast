@@ -724,6 +724,8 @@ pub struct AppState {
     pub reply_ping: bool,
     /// Tracking parameters come out of the links in sent messages.
     pub strip_tracking: bool,
+    /// Uploaded files automatically get random alphanumeric filenames before sending.
+    pub randomize_filenames: bool,
     /// Nameplates aren't fetched or shown, in member lists or on the
     /// account's card.
     pub hide_nameplates: bool,
@@ -1935,6 +1937,8 @@ pub enum Action {
     /// Mark the file at this index of the thread beside's next message as a
     /// spoiler, or not.
     ToggleAsideSpoiler(usize),
+    /// Give the file at this index of the thread beside's next message a random filename.
+    RandomizeAsideStaged(usize),
     SetDraft(String),
     /// The `@` or `#` word being typed in the composer changed, or there's
     /// none now: its sigil and what follows it.
@@ -2020,6 +2024,8 @@ pub enum Action {
     Unstage(usize),
     /// Mark the file at this index of the next message as a spoiler, or not.
     ToggleSpoiler(usize),
+    /// Give the file at this index of the next message a random filename.
+    RandomizeStaged(usize),
     /// Save the attachment at `index` of an item.
     SaveAttachment {
         item: String,
@@ -2348,10 +2354,11 @@ pub enum Action {
     },
     SetThreadPrivate(bool),
     /// Add files to the form's first message, take the one at this index
-    /// out, or mark it as a spoiler or not.
+    /// out, mark it as a spoiler or not, or randomize its filename.
     StageFirst(Vec<PathBuf>),
     UnstageFirst(usize),
     ToggleFirstSpoiler(usize),
+    RandomizeFirstStaged(usize),
     /// Start the thread the form describes.
     CreateThread,
     /// Close the form, asking first if something was written; close it
@@ -2725,6 +2732,8 @@ pub enum Action {
     },
     /// Take tracking parameters out of links in sent messages.
     StripTracking(bool),
+    /// Give uploaded files random filenames before sending.
+    RandomizeFilenames(bool),
     /// Turns nameplates off, or on again.
     HideNameplates(bool),
     /// Leave out messages from people this account blocked, rather than
@@ -3914,6 +3923,10 @@ impl Application {
                 Some(aside) => self.toggle_spoiler_in(aside.room.clone(), index),
                 None => vec![],
             },
+            Action::RandomizeAsideStaged(index) => match self.state.aside.as_ref() {
+                Some(aside) => self.randomize_staged_in(aside.room.clone(), index),
+                None => vec![],
+            },
             Action::SelectRoom(id) => self.select_room(id),
             Action::MarkRead(id) => self.mark_read(id),
             Action::EditLast => self.edit_last(),
@@ -4007,6 +4020,7 @@ impl Application {
             }
             Action::Unstage(index) => self.unstage(index),
             Action::ToggleSpoiler(index) => self.toggle_spoiler(index),
+            Action::RandomizeStaged(index) => self.randomize_staged(index),
             Action::SaveAttachment { item, index, path } => self.save_attachment(item, index, path),
             Action::CopyAttachment { item, index } => self.copy_attachment(item, index),
             Action::ViewImage { item, index } => self.view_image(item, index),
@@ -4288,6 +4302,10 @@ impl Application {
             }
             Action::ToggleFirstSpoiler(index) => {
                 self.toggle_first_spoiler(index);
+                vec![]
+            }
+            Action::RandomizeFirstStaged(index) => {
+                self.randomize_first_staged(index);
                 vec![]
             }
             Action::CreateThread => self.create_thread(),
@@ -4770,6 +4788,10 @@ impl Application {
                 self.state.strip_tracking = strip;
                 vec![]
             }
+            Action::RandomizeFilenames(randomize) => {
+                self.state.randomize_filenames = randomize;
+                vec![]
+            }
             Action::HideNameplates(hide) => {
                 self.state.hide_nameplates = hide;
                 vec![]
@@ -4990,6 +5012,11 @@ impl Application {
                 }
             }
             Event::Picture { url, picture } => self.keep_picture(url, picture),
+            Event::PictureFailed { url, permanent } => {
+                if !permanent {
+                    self.requested_pictures.remove(&url);
+                }
+            }
             Event::Video(video) => {
                 self.state.video = video.filter(|video| self.state.shows_room(&video.room));
             }

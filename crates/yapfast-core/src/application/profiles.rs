@@ -195,6 +195,7 @@ impl Application {
     ) -> Vec<Effect> {
         let fetch = Network::of(&room) == Network::Discord && !self.state.preview;
         let user = profile.id.clone();
+        let priority = priority_profile_urls(&self.state, &profile);
         self.state.profile = Some(Arc::new(ProfileView {
             profile,
             large,
@@ -203,17 +204,17 @@ impl Application {
             note: None,
             ..Default::default()
         }));
+        let mut effects = self.load_pictures_first(priority);
         if fetch {
-            vec![Effect::Backend(Command::Discord(DiscordCommand::Profile {
+            effects.push(Effect::Backend(Command::Discord(DiscordCommand::Profile {
                 room,
                 user,
                 effect: self.state.cosmetics.effects,
                 frame: self.state.cosmetics.frames,
                 badges: self.state.cosmetics.badges,
-            }))]
-        } else {
-            vec![]
+            })));
         }
+        effects
     }
 
     /// Fills in a profile on screen with the rest Discord sent, or says it
@@ -223,9 +224,13 @@ impl Application {
         user: String,
         result: Result<Profile, String>,
     ) -> Vec<Effect> {
-        if let Ok(profile) = &result {
-            self.keep_own_profile(&user, profile);
-        }
+        let priority = match &result {
+            Ok(profile) => {
+                self.keep_own_profile(&user, profile);
+                priority_profile_urls(&self.state, profile)
+            }
+            Err(_) => Vec::new(),
+        };
         for view in self.loading_profiles(&user) {
             view.loading = false;
             match &result {
@@ -237,18 +242,23 @@ impl Application {
             }
             view.kept = false;
         }
-        self.ask_open_tabs()
+        let mut effects = self.load_pictures_first(priority);
+        effects.extend(self.ask_open_tabs());
+        effects
     }
 
     /// Fills in a profile on screen with the one kept from before, until
     /// Discord's comes.
     pub(super) fn show_kept_profile(&mut self, user: String, profile: Profile) -> Vec<Effect> {
         self.keep_own_profile(&user, &profile);
+        let priority = priority_profile_urls(&self.state, &profile);
         for view in self.loading_profiles(&user) {
             fill_profile(view, &profile);
             view.kept = true;
         }
-        self.ask_open_tabs()
+        let mut effects = self.load_pictures_first(priority);
+        effects.extend(self.ask_open_tabs());
+        effects
     }
 
     /// Asks for the account's own profile, which its card draws from: the
@@ -687,4 +697,26 @@ impl Application {
     pub(super) fn forget_activity_links(&mut self) {
         self.activity_links = ActivityLinks::default();
     }
+}
+
+fn priority_profile_urls(state: &AppState, profile: &Profile) -> Vec<String> {
+    let cosmetics = state.cosmetics;
+    let mut urls = Vec::new();
+    if let Some(avatar) = profile.avatar.as_deref().filter(|url| !url.is_empty()) {
+        urls.push(avatar.to_owned());
+    }
+    if let Some(banner) = cosmetics.background(profile.banner.as_deref()) {
+        urls.push(banner.to_owned());
+    }
+    if let Some(decoration) = cosmetics.decoration(profile.decoration.as_deref()) {
+        urls.push(decoration.to_owned());
+    }
+    if let Some(badges) = cosmetics.badges(&profile.badges) {
+        for badge in badges {
+            if !badge.icon.is_empty() {
+                urls.push(badge.icon.clone());
+            }
+        }
+    }
+    urls
 }

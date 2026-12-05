@@ -323,7 +323,7 @@ fn discord_threads_show_beside_their_channel() {
         effects.as_slice(),
         [Effect::Backend(Command::Send { room, files, .. })]
             if room == "discord:10:30"
-                && matches!(files.as_slice(), [chat::OutgoingFile { path, spoiler: true }] if *path == picture)
+                && matches!(files.as_slice(), [chat::OutgoingFile { path, spoiler: true, .. }] if *path == picture)
     ));
     app.apply(Event::SendResult {
         room: "discord:10:30".into(),
@@ -771,7 +771,7 @@ fn a_thread_starts_from_discords_new_thread_form() {
         Effect::Backend(Command::Send { room, body, files, .. })
             if *room == maps
                 && body.is_empty()
-                && matches!(files.as_slice(), [chat::OutgoingFile { path, spoiler: true }] if *path == picture)
+                && matches!(files.as_slice(), [chat::OutgoingFile { path, spoiler: true, .. }] if *path == picture)
     )));
     app.dispatch(Action::CloseAside);
 

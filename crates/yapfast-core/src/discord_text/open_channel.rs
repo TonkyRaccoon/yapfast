@@ -778,14 +778,15 @@ impl OpenChannel {
         }
         let files = files
             .into_iter()
-            .map(|OutgoingFile { path, spoiler }| {
+            .map(|OutgoingFile { path, name, spoiler }| {
                 let metadata =
                     std::fs::metadata(&path).map_err(|_| "Yapfast could not read a file.")?;
-                let name = path
+                let original = path
                     .file_name()
                     .map(|name| name.to_string_lossy().into_owned())
                     .filter(|_| metadata.is_file())
                     .ok_or("Choose a file to send.")?;
+                let name = if name.is_empty() { original } else { name };
                 Ok(PendingFile {
                     path,
                     name,

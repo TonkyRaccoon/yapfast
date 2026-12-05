@@ -93,7 +93,8 @@ recording. Each change is kept at once in
   previews are off." where a card was the whole message), long messages
   folding, boost gems in the member list, sharing that this account types
   (off, the core's typing commands go nowhere), mentioning those replied
-  to and tracking taken out of links.
+  to, tracking taken out of links, and randomizing uploaded file names
+  before attaching (`randomize_filenames`).
 - Accessibility (`pages/accessibility.rs`), laid out as Discord's page
   with the parts Yapfast has: a preview of two messages at the text size,
   then Text Readability's text size in chat, a slider that stops only at

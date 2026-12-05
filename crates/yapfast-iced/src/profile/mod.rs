@@ -487,12 +487,17 @@ pub fn profile_sync(app: &mut App) -> Task<Message> {
             activity: room.activity.clone(),
             activities: room.activities.clone(),
         });
-    app.profiles.panel = make_shown(core, panel, panel_view, live, link).0;
+    let (panel_made, panel_remade) = make_shown(core, panel, panel_view, live, link);
+    app.profiles.panel = panel_made;
     {
         let mut cx = crate::ctx::cx!(app);
         editor::follow(&mut app.profiles.editor, &mut cx);
     }
     account_card_sync(app, link);
+    if remade || panel_remade {
+        let urls = profile_pictures(app.ctx());
+        app.client.want_pictures_first(urls);
+    }
     // The note follows the profile's while it isn't being written.
     if let Some(profile) = app
         .profiles

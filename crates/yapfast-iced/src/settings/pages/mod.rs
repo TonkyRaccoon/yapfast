@@ -62,6 +62,7 @@ pub enum Pref {
     ShareTyping(bool),
     ReplyPing(bool),
     StripTracking(bool),
+    RandomizeFilenames(bool),
     Notifications(bool),
     NotificationText(bool),
     FlashTaskbar(bool),
@@ -264,6 +265,11 @@ impl Settings {
                 prefs.strip_tracking = Some(on);
                 cx.keep("strip_tracking", on);
                 cx.dispatch(Action::StripTracking(on));
+            }
+            Pref::RandomizeFilenames(on) => {
+                prefs.randomize_filenames = on;
+                cx.keep("randomize_filenames", on);
+                cx.dispatch(Action::RandomizeFilenames(on));
             }
             Pref::Notifications(on) => {
                 prefs.notifications = Some(on);

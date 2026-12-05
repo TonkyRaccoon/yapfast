@@ -375,6 +375,28 @@ impl Staged {
             spoiler: false,
         })
     }
+
+    /// Replaces the staged upload name with a random alphanumeric name,
+    /// preserving any valid file extension.
+    pub fn randomize_name(&mut self) {
+        self.name = random_filename(&self.name);
+    }
+}
+
+/// Generates a random 12-character filename preserving `original`'s extension
+/// (without keeping any leading `SPOILER_` marker, which is applied on upload).
+pub fn random_filename(original: &str) -> String {
+    let base = original.strip_prefix("SPOILER_").unwrap_or(original);
+    let extension = std::path::Path::new(base)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .filter(|ext| !ext.is_empty() && !ext.contains(['/', '\\', '\0']));
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    let stem = &id[..12];
+    match extension {
+        Some(ext) => format!("{stem}.{ext}"),
+        None => stem.to_owned(),
+    }
 }
 
 /// Why files dropped on the window can't go with the next message, in the
@@ -427,17 +449,34 @@ impl Refusal {
 }
 
 /// A file going with a message.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OutgoingFile {
     pub path: PathBuf,
+    /// Upload filename sent with the message.
+    pub name: String,
     /// Marked as a spoiler, which only Discord keeps.
     pub spoiler: bool,
 }
 
+impl OutgoingFile {
+    pub fn from_staged(file: &Staged) -> Self {
+        Self {
+            path: file.path.clone(),
+            name: file.name.clone(),
+            spoiler: file.spoiler,
+        }
+    }
+}
+
 impl From<PathBuf> for OutgoingFile {
     fn from(path: PathBuf) -> Self {
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
         Self {
             path,
+            name,
             spoiler: false,
         }
     }
@@ -5362,6 +5401,12 @@ pub enum Event {
         url: String,
         picture: Arc<Picture>,
     },
+    /// A picture [`DiscordCommand::Pictures`] asked for could not load.
+    /// `permanent` is true when retrying won't help (404 or undecodable).
+    PictureFailed {
+        url: String,
+        permanent: bool,
+    },
     Connected {
         user: String,
         trusted: bool,
@@ -6744,5 +6789,25 @@ mod tests {
         );
         assert_eq!(plain_snippet("plain"), "plain");
         assert_eq!(plain_snippet(""), "");
+    }
+
+    #[test]
+    fn random_filename_keeps_extension_and_strips_spoiler() {
+        let png = random_filename("vacation_photo.png");
+        assert!(png.ends_with(".png"), "{png}");
+        assert_eq!(png.len(), 12 + 4);
+        assert_ne!(png, random_filename("vacation_photo.png"));
+
+        let spoiler = random_filename("SPOILER_secret.webp");
+        assert!(!spoiler.starts_with("SPOILER_"), "{spoiler}");
+        assert!(spoiler.ends_with(".webp"), "{spoiler}");
+
+        let dotfile = random_filename(".gitignore");
+        assert!(!dotfile.contains('.'), "{dotfile}");
+        assert_eq!(dotfile.len(), 12);
+
+        let no_ext = random_filename("Makefile");
+        assert!(!no_ext.contains('.'), "{no_ext}");
+        assert_eq!(no_ext.len(), 12);
     }
 }

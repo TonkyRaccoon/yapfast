@@ -292,4 +292,16 @@ impl Client {
             self.dispatch(Action::LoadPictures(urls));
         }
     }
+
+    /// Asks for profile pictures immediately and moves any already-queued URLs
+    /// ahead of background prefetches or timeline scrolling.
+    pub fn want_pictures_first(&mut self, urls: Vec<String>) {
+        let urls: Vec<String> = urls
+            .into_iter()
+            .filter(|url| !url.is_empty() && !self.app.state.pictures.contains_key(url))
+            .collect();
+        if !urls.is_empty() {
+            self.dispatch(Action::LoadPicturesFirst(urls));
+        }
+    }
 }

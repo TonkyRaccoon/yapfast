@@ -530,7 +530,7 @@ impl Matrix {
                 // then the text. Matrix has no spoiler for a file.
                 let mut result = Ok(());
                 for file in &files {
-                    result = attach(session, open.as_ref(), &room, &file.path).await;
+                    result = attach(session, open.as_ref(), &room, file).await;
                     if result.is_err() {
                         break;
                     }
@@ -1573,8 +1573,9 @@ async fn attach(
     session: &Session,
     open: Option<&OpenRoom>,
     room: &str,
-    path: &Path,
+    file: &crate::chat::OutgoingFile,
 ) -> Result<(), &'static str> {
+    let path = &file.path;
     let timeline = writable(session, open, room).await?;
     let metadata = tokio::fs::metadata(path)
         .await
@@ -1610,11 +1611,26 @@ async fn attach(
     } else {
         AttachmentInfo::File(BaseFileInfo { size })
     };
+    let original_name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let source = if !file.name.is_empty() && file.name != original_name {
+        let bytes = tokio::fs::read(path)
+            .await
+            .map_err(|_| "Yapfast could not read that file.")?;
+        AttachmentSource::Data {
+            bytes,
+            filename: file.name.clone(),
+        }
+    } else {
+        AttachmentSource::File(path.to_owned())
+    };
     // The send queue encrypts and uploads the file, survives restarts, and
     // shows a local echo until the server confirms it.
     timeline
         .send_attachment(
-            AttachmentSource::File(path.to_owned()),
+            source,
             mime,
             AttachmentConfig {
                 info: Some(info),

@@ -275,6 +275,7 @@ pub struct Prefs {
     pub boost_gems: Option<bool>,
     pub reply_ping: Option<bool>,
     pub strip_tracking: Option<bool>,
+    pub randomize_filenames: bool,
     pub share_typing: Option<bool>,
     pub animate: Animate,
     /// Appearance's profile switches, and nameplates.
@@ -764,6 +765,7 @@ impl Layout {
             Action::ReplyPing(self.prefs.reply_ping.unwrap_or(true)),
             Action::SetCosmetics(self.prefs.cosmetics()),
             Action::StripTracking(self.prefs.strip_tracking.unwrap_or(true)),
+            Action::RandomizeFilenames(self.prefs.randomize_filenames),
             Action::HideNameplates(!self.prefs.nameplates.unwrap_or(true)),
         ]
     }

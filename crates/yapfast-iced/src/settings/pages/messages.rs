@@ -95,6 +95,12 @@ impl<'a> Page<'a> {
                 Pref::StripTracking,
             ),
             self.flip(
+                "Randomize uploaded file names",
+                "Replaces file names with a random ID before attaching them, keeping the file extension.",
+                prefs.randomize_filenames,
+                Pref::RandomizeFilenames,
+            ),
+            self.flip(
                 "Peek at channels",
                 "Hold Alt over a channel or DM in the list to see its newest messages without opening it or marking it read.",
                 self.cx.layout.peek_channels,

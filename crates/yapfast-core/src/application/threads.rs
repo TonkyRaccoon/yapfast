@@ -589,13 +589,15 @@ impl Application {
             return;
         }
         let limit = self.state.first_upload_limit();
+        let randomize = self.state.randomize_filenames;
+        let preview = self.state.preview;
         let Some(form) = self.state.new_thread.as_mut().filter(|form| !form.starting) else {
             return;
         };
-        if paths.is_empty() || self.state.preview {
+        if paths.is_empty() || preview {
             return;
         }
-        self.state.notice = super::compose::stage_files(&mut form.files, paths, limit);
+        self.state.notice = super::compose::stage_files(&mut form.files, paths, limit, randomize);
     }
 
     /// Takes the file at `index` out of the form's first message.
@@ -621,6 +623,12 @@ impl Application {
             .and_then(|form| form.files.get_mut(index))
         {
             file.spoiler = !file.spoiler;
+        }
+    }
+
+    pub(super) fn randomize_first_staged(&mut self, index: usize) {
+        if let Some(form) = self.state.new_thread.as_mut().filter(|form| !form.starting) {
+            super::compose::randomize_staged_at(&mut form.files, index);
         }
     }
 

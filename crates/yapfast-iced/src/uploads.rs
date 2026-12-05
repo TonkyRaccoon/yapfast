@@ -55,6 +55,7 @@ pub enum Event {
     Chosen(Vec<PathBuf>),
     Unstage(usize),
     Spoiler(usize),
+    Randomize(usize),
     /// A paste in a field that takes files found files or a picture, or
     /// nothing to attach (text, which goes in that field).
     Clipboard(composer::Writing, Option<Vec<PathBuf>>),
@@ -62,10 +63,12 @@ pub enum Event {
     ChosenAside(Vec<PathBuf>),
     UnstageAside(usize),
     SpoilerAside(usize),
+    RandomizeAside(usize),
     /// The same for the New Thread form's first message.
     ChosenFirst(Vec<PathBuf>),
     UnstageFirst(usize),
     SpoilerFirst(usize),
+    RandomizeFirst(usize),
     /// A file's preview was made, or couldn't be.
     Preview(PathBuf, Option<Arc<Picture>>),
     /// Files dragged over the window, dropped (one at a time), the drop
@@ -179,6 +182,10 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.client.dispatch(Action::ToggleSpoiler(index));
             app.sync()
         }
+        Event::Randomize(index) => {
+            app.client.dispatch(Action::RandomizeStaged(index));
+            app.sync()
+        }
         // The channel's composer and a new forum post's message both stage
         // with the selected room, the forum's for its post. The field
         // keeps the keys, so Enter sends what was pasted.
@@ -220,12 +227,20 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.client.dispatch(Action::ToggleAsideSpoiler(index));
             app.sync()
         }
+        Event::RandomizeAside(index) => {
+            app.client.dispatch(Action::RandomizeAsideStaged(index));
+            app.sync()
+        }
         Event::UnstageFirst(index) => {
             app.client.dispatch(Action::UnstageFirst(index));
             app.sync()
         }
         Event::SpoilerFirst(index) => {
             app.client.dispatch(Action::ToggleFirstSpoiler(index));
+            app.sync()
+        }
+        Event::RandomizeFirst(index) => {
+            app.client.dispatch(Action::RandomizeFirstStaged(index));
             app.sync()
         }
         Event::Preview(path, picture) => {
@@ -576,6 +591,16 @@ fn staged_tile<'a>(
         .height(TILE.height)
         .style(move |_| rounded(ground, 8));
     let mut buttons = row![].spacing(4);
+    buttons = buttons.push(disc_button(
+        ctx,
+        Icon::Refresh,
+        format!("Randomize filename of {}", file.name),
+        Message::Write(Write::Uploads(match place {
+            Place::Channel => Event::Randomize(index),
+            Place::Aside => Event::RandomizeAside(index),
+            Place::First => Event::RandomizeFirst(index),
+        })),
+    ));
     if can_spoil {
         buttons = buttons.push(disc_button(
             ctx,

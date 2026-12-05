@@ -118,28 +118,28 @@ const EFFECT_SIZE: (u32, u32) = (340, 680);
 /// Pictures downloading at once. They have turns of their own, apart from
 /// the previews' (see `Api::download`), so neither waits behind the other.
 #[cfg(feature = "discord")]
-const PARALLEL_DOWNLOADS: usize = 8;
+const PARALLEL_DOWNLOADS: usize = 12;
 /// Pictures decoding at once, from disk or the network.
 #[cfg(feature = "discord")]
 const PARALLEL_DECODES: usize = 4;
 /// Encoded pictures held while downloading or decoding. Keeping room for
-/// both preserves the eight network slots without reading an unbounded
+/// both preserves the download slots without reading an unbounded
 /// number of cached pictures ahead of the four decoders.
 #[cfg(feature = "discord")]
 const PARALLEL_BUFFERS: usize = PARALLEL_DOWNLOADS + PARALLEL_DECODES;
-/// Background cache-fill workers, shared across every prefetch call, enough
-/// to use all network slots when no foreground picture is waiting.
+/// Background cache-fill workers, bounded well below [`PARALLEL_DOWNLOADS`] so
+/// foreground avatars and profile pictures always keep dedicated download slots.
 #[cfg(feature = "discord")]
-const PREFETCH_WORKERS: usize = PARALLEL_DOWNLOADS;
+const PREFETCH_WORKERS: usize = 3;
 /// Tries per picture whose download may work later, before its initial
 /// shows for good.
 #[cfg(feature = "discord")]
-const PICTURE_TRIES: u32 = 6;
+const PICTURE_TRIES: u32 = 3;
 /// How long downloads wait after a failure, doubling with each one after.
 #[cfg(feature = "discord")]
-const FIRST_WAIT: Duration = Duration::from_secs(10);
+const FIRST_WAIT: Duration = Duration::from_secs(2);
 #[cfg(feature = "discord")]
-const LAST_WAIT: Duration = Duration::from_secs(5 * 60);
+const LAST_WAIT: Duration = Duration::from_secs(60);
 
 /// The server part of a DM's room id.
 pub const DM_GUILD: &str = "@me";
@@ -1591,6 +1591,19 @@ impl PictureLoads {
     }
 
     async fn fetch(&self, discord: &Discord, pending: Pending) {
+        // Cache-only prefetch jobs do not need to read or decode pictures that
+        // are already cached on disk; skip them before acquiring buffer slots.
+        if pending.is_prefetch_only() {
+            let url = pending.url.clone();
+            let already_kept = tokio::task::spawn_blocking(move || {
+                yapfast_discord::cache::picture_is_kept_within(&url, MAX_PICTURE_BYTES)
+            })
+            .await
+            .unwrap_or(false);
+            if already_kept && pending.finish_prefetch_if_unpromoted() {
+                return;
+            }
+        }
         // Bound encoded data before reading the disk cache, and before
         // decoding what came, so the disk isn't read far ahead of the four
         // decoders. A picture the disk doesn't hold lets its turn go while it
@@ -1613,6 +1626,7 @@ impl PictureLoads {
                     &self.turns,
                     &pending.batch,
                     &self.backoff,
+                    || pending.is_foreground(),
                 )
                 .await
                 {
@@ -1620,8 +1634,11 @@ impl PictureLoads {
                     Err(for_good) => {
                         // Cache-only failures must not blacklist a picture
                         // before the foreground has ever tried to show it.
-                        if for_good && pending.events().is_some() {
-                            locked(&self.failed).insert(pending.url.clone());
+                        if pending.events().is_some() {
+                            if for_good {
+                                locked(&self.failed).insert(pending.url.clone());
+                            }
+                            pending.failed(for_good);
                         }
                         return;
                     }
@@ -1675,6 +1692,7 @@ impl PictureLoads {
             _ => {
                 tracing::debug!(url = %pending.url, "could not decode a Discord picture");
                 locked(&self.failed).insert(pending.url.clone());
+                pending.failed(true);
             }
         }
     }
@@ -1743,6 +1761,35 @@ struct Pending {
 
 #[cfg(feature = "discord")]
 impl Pending {
+    fn is_prefetch_only(&self) -> bool {
+        locked(&self.pending)
+            .get(&self.url)
+            .is_some_and(|waiting| Arc::ptr_eq(&waiting.batch, &self.batch) && waiting.events.is_none())
+    }
+
+    fn is_foreground(&self) -> bool {
+        locked(&self.pending)
+            .get(&self.url)
+            .is_some_and(|waiting| Arc::ptr_eq(&waiting.batch, &self.batch) && waiting.events.is_some())
+    }
+
+    /// Removes this job when it is still a cache-only prefetch, returning false
+    /// if a foreground request promoted it in the meantime.
+    fn finish_prefetch_if_unpromoted(&self) -> bool {
+        let mut pending = locked(&self.pending);
+        let Some(waiting) = pending.get(&self.url) else {
+            return true;
+        };
+        if !Arc::ptr_eq(&waiting.batch, &self.batch) {
+            return true;
+        }
+        if waiting.events.is_some() {
+            return false;
+        }
+        pending.remove(&self.url);
+        true
+    }
+
     /// Finishes a cache-only job atomically with checking for promotion.
     /// A foreground request arriving afterwards creates a new cache read;
     /// one arriving before this check uses the bytes already in hand.
@@ -1770,6 +1817,19 @@ impl Pending {
             let _ = events.send(Event::Picture {
                 url: self.url.clone(),
                 picture: Arc::new(picture),
+            });
+        }
+    }
+
+    fn failed(&self, permanent: bool) {
+        let pending = locked(&self.pending);
+        if let Some(waiting) = pending.get(&self.url)
+            && Arc::ptr_eq(&waiting.batch, &self.batch)
+            && let Some(events) = &waiting.events
+        {
+            let _ = events.send(Event::PictureFailed {
+                url: self.url.clone(),
+                permanent,
             });
         }
     }
@@ -1826,6 +1886,7 @@ async fn download(
     turns: &Arc<Turns>,
     batch: &Arc<AtomicU64>,
     backoff: &Mutex<Backoff>,
+    is_foreground: impl Fn() -> bool,
 ) -> Result<Vec<u8>, bool> {
     let mut tries = 0;
     loop {
@@ -1840,9 +1901,14 @@ async fn download(
             }
             Err(error) => {
                 let retryable = yapfast_discord::api::may_work_later(&error);
-                if retryable {
+                let rate_limited = error
+                    .downcast_ref::<yapfast_discord::api::Refused>()
+                    .is_some_and(yapfast_discord::api::Refused::rate_limited);
+                if retryable && (rate_limited || is_foreground()) {
                     // Publish the wait before handing the turn to a queued
                     // request, including when this URL used its last try.
+                    // Non-429 errors on background prefetch do not stall
+                    // foreground avatars and profile pictures.
                     locked(backoff).failed(started, Instant::now());
                 }
                 if retryable && tries < PICTURE_TRIES {
@@ -2243,8 +2309,8 @@ mod tests {
 
     #[tokio::test]
     async fn encoded_buffer_budget_is_separate_from_download_and_decode_slots() {
-        assert_eq!(PREFETCH_WORKERS, 8);
-        assert_eq!(PARALLEL_BUFFERS, 12);
+        assert_eq!(PREFETCH_WORKERS, 3);
+        assert_eq!(PARALLEL_BUFFERS, 16);
         let loads = PictureLoads::new();
         let batch = Arc::new(AtomicU64::new(1));
         let mut buffers = Vec::new();
@@ -2380,6 +2446,33 @@ mod tests {
         backoff.succeeded();
         assert_eq!(backoff.until(now), None);
         assert_eq!(backoff.wait, Duration::ZERO);
+    }
+
+    #[test]
+    fn prefetch_skip_respects_foreground_promotion_and_failure_reporting() {
+        let loads = PictureLoads::new();
+        let url = "https://cdn.discordapp.com/avatars/1/a.png".to_owned();
+        let (prefetch_job, _reg) = loads.register(url.clone(), 0, None).unwrap();
+        assert!(prefetch_job.is_prefetch_only());
+        assert!(!prefetch_job.is_foreground());
+        assert!(prefetch_job.finish_prefetch_if_unpromoted());
+        assert!(locked(&loads.pending).is_empty());
+        drop(prefetch_job);
+
+        let (promoted_job, _reg) = loads.register(url.clone(), 0, None).unwrap();
+        let (events, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        assert!(loads.register(url.clone(), 5, Some(events)).is_none());
+        assert!(!promoted_job.is_prefetch_only());
+        assert!(promoted_job.is_foreground());
+        assert!(
+            !promoted_job.finish_prefetch_if_unpromoted(),
+            "promoted job must continue to foreground decode"
+        );
+        promoted_job.failed(false);
+        assert!(matches!(
+            receiver.try_recv(),
+            Ok(Event::PictureFailed { url: failed_url, permanent: false }) if failed_url == url
+        ));
     }
 
     #[test]

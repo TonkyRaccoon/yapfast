@@ -451,6 +451,33 @@ fn a_closed_avatar_viewer_releases_its_picture_and_ignores_late_downloads() {
 }
 
 #[test]
+fn transient_picture_failure_allows_retry_while_permanent_stays_deduplicated() {
+    let mut app = connected();
+    assert_eq!(
+        asked(app.dispatch(Action::LoadPictures(vec![
+            "transient.png".into(),
+            "permanent.png".into(),
+        ]))),
+        ["transient.png", "permanent.png"]
+    );
+    app.apply(Event::PictureFailed {
+        url: "transient.png".into(),
+        permanent: false,
+    });
+    app.apply(Event::PictureFailed {
+        url: "permanent.png".into(),
+        permanent: true,
+    });
+    assert_eq!(
+        asked(app.dispatch(Action::LoadPictures(vec![
+            "transient.png".into(),
+            "permanent.png".into(),
+        ]))),
+        ["transient.png"]
+    );
+}
+
+#[test]
 #[cfg(feature = "discord")]
 fn voice_recording_starts_tracks_progress_cancels_and_sends() {
     use yapfast_discord::{

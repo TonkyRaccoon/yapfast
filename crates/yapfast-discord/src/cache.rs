@@ -71,19 +71,30 @@ use crate::{
 /// Changes within this long go to disk together.
 const SAVE_DELAY: Duration = Duration::from_secs(20);
 /// Where on Discord's CDN the pictures Yapfast keeps live.
-const PICTURE_PATHS: [&str; 11] = [
+const PICTURE_PATHS: [&str; 19] = [
     "/assets/",
     "/app-assets/",
     "/app-icons/",
+    "/avatar-decoration-presets/",
     "/avatars/",
+    "/badge-icons/",
     "/banners/",
+    "/channel-icons/",
+    "/clan-badges/",
     "/embed/avatars/",
+    "/guild-events/",
     "/guilds/",
     "/icons/",
     "/media/v1/collectibles-shop/",
+    "/profile-effects/",
+    "/role-icons/",
+    "/splashes/",
     "/emojis/",
     "/stickers/",
 ];
+/// Minimum age before a cache hit updates the file's mtime for LRU pruning,
+/// avoiding a write-open syscall on every avatar read.
+const TOUCH_AFTER: Duration = Duration::from_secs(60 * 60);
 /// The most the kept pictures take; the least lately shown go first.
 const PICTURES_SIZE: u64 = 64 * 1024 * 1024;
 /// The most the kept previews take; the least lately shown go first.
@@ -896,6 +907,14 @@ pub fn picture_is_kept(url: &str) -> bool {
     picture_file(url).is_some_and(|kept| kept.file().is_file())
 }
 
+/// Whether the picture at `url` is kept on disk and fits within `limit` bytes,
+/// without reading its contents.
+pub fn picture_is_kept_within(url: &str, limit: usize) -> bool {
+    kept_picture(url)
+        .and_then(|kept| kept.length())
+        .is_some_and(|len| len <= limit as u64)
+}
+
 /// A picture kept on disk: plain, or encrypted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KeptPicture {
@@ -1041,7 +1060,12 @@ pub(crate) async fn keep_picture(url: &str, data: Vec<u8>) -> Option<Vec<u8>> {
 }
 
 fn touch(file: &Path) {
-    if let Ok(kept) = std::fs::File::options().write(true).open(file) {
+    let stale = std::fs::metadata(file)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|modified| modified.elapsed().ok())
+        .is_none_or(|age| age >= TOUCH_AFTER);
+    if stale && let Ok(kept) = std::fs::File::options().write(true).open(file) {
         let _ = kept.set_modified(std::time::SystemTime::now());
     }
 }
@@ -1337,15 +1361,24 @@ mod tests {
             .unwrap();
         runtime.block_on(async {
             let avatar = "https://cdn.discordapp.com/avatars/1/abc.png?size=128";
+            let decoration =
+                "https://cdn.discordapp.com/avatar-decoration-presets/a_123.png?size=240";
+            let badge = "https://cdn.discordapp.com/badge-icons/abc.png";
             let preview =
                 "https://media.discordapp.net/attachments/2/3/a.png?ex=1&is=2&hm=3&width=400";
             let resigned =
                 "https://media.discordapp.net/attachments/2/3/a.png?ex=7&is=8&hm=9&width=400";
             let original = "https://cdn.discordapp.com/attachments/2/3/a.png";
             keep_picture(avatar, b"avatar".to_vec()).await;
+            keep_picture(decoration, b"deco".to_vec()).await;
+            keep_picture(badge, b"badge".to_vec()).await;
             keep_picture(preview, b"preview".to_vec()).await;
             keep_picture(original, b"original".to_vec()).await;
             assert_eq!(picture(avatar).await.as_deref(), Some(&b"avatar"[..]));
+            assert_eq!(picture(decoration).await.as_deref(), Some(&b"deco"[..]));
+            assert_eq!(picture(badge).await.as_deref(), Some(&b"badge"[..]));
+            assert!(picture_is_kept_within(decoration, 4));
+            assert!(!picture_is_kept_within(decoration, 3));
             assert_eq!(picture(resigned).await.as_deref(), Some(&b"preview"[..]));
             assert_eq!(picture(original).await, None);
             // The preview is encrypted; the avatar, public, isn't.

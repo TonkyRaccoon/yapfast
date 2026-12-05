@@ -561,7 +561,13 @@ impl Application {
         &mut self,
         snapshot: Arc<yapfast_discord::service::Snapshot>,
     ) -> Vec<Effect> {
+        let was_online = self.state.discord_online;
         self.state.discord_online = snapshot.status == yapfast_discord::service::Status::Online;
+        if !was_online && self.state.discord_online {
+            let pictures = &self.state.pictures;
+            self.requested_pictures
+                .retain(|url| pictures.contains_key(url));
+        }
         if let Some(account) = &snapshot.account {
             self.state.account_username =
                 Some(account.username.clone()).filter(|name| !name.is_empty());

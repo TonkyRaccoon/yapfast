@@ -648,3 +648,43 @@ fn an_edit_leaves_a_name_two_mentioned_people_share_as_text() {
     let (_, body) = edit_command(app.dispatch(Action::SaveEdit));
     assert_eq!(body, "@Discord user and @Discord user!");
 }
+
+#[test]
+fn randomize_filenames_renames_staged_and_manual_toggle_rotates_name() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = |name: &str| {
+        let path = folder.path().join(name);
+        std::fs::File::create(&path).unwrap().set_len(12).unwrap();
+        path
+    };
+    let secret = file("secret_doc.png");
+    let notes = file("notes.txt");
+    let mut app = connected();
+    app.dispatch(Action::Stage(vec![secret.clone()]));
+    assert_eq!(app.state.staged()[0].name, "secret_doc.png");
+    let first_name = app.state.staged()[0].name.clone();
+    app.dispatch(Action::RandomizeStaged(0));
+    let randomized = app.state.staged()[0].name.clone();
+    assert_ne!(randomized, first_name);
+    assert!(randomized.ends_with(".png"));
+    assert_eq!(randomized.len(), 16);
+
+    let Command::Send { files, .. } = send_command(app.dispatch(Action::Send)) else {
+        unreachable!()
+    };
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].path, secret);
+    assert_eq!(files[0].name, randomized);
+    app.apply(Event::SendResult {
+        room: "dm".into(),
+        body: String::new(),
+        result: Ok(()),
+    });
+
+    app.dispatch(Action::RandomizeFilenames(true));
+    app.dispatch(Action::Stage(vec![notes.clone()]));
+    let auto = app.state.staged()[0].name.clone();
+    assert_ne!(auto, "notes.txt");
+    assert!(auto.ends_with(".txt"));
+    assert_eq!(auto.len(), 16);
+}

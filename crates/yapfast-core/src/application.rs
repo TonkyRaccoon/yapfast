@@ -515,6 +515,8 @@ pub struct ProfileView {
     pub large: bool,
     /// The rest of a Discord profile is on its way.
     pub loading: bool,
+    /// Fetching the rest of this Discord profile failed and no cached profile filled it.
+    pub failed: bool,
     /// It shows the profile Yapfast kept from before while Discord's comes.
     pub kept: bool,
     /// Why Discord didn't give the rest.
@@ -726,6 +728,12 @@ pub struct AppState {
     pub strip_tracking: bool,
     /// Uploaded files automatically get random alphanumeric filenames before sending.
     pub randomize_filenames: bool,
+    /// Strip EXIF/XMP/comment metadata from uploaded images before sending.
+    pub strip_metadata: bool,
+    /// Automatically resize and compress oversized static images before sending.
+    pub compress_images: bool,
+    /// Picture URLs that failed to load, and whether the failure is permanent.
+    pub failed_pictures: HashMap<String, bool>,
     /// Nameplates aren't fetched or shown, in member lists or on the
     /// account's card.
     pub hide_nameplates: bool,
@@ -1622,7 +1630,7 @@ impl AppState {
     /// they can't.
     pub fn drop_refusal(&self, paths: &[PathBuf]) -> Option<chat::Refusal> {
         let limit = self.selected_room().map_or(0, |room| room.upload_limit);
-        chat::Refusal::of(paths, self.staged().len(), limit)
+        chat::Refusal::of_with(paths, self.staged().len(), limit, self.compress_images)
     }
 
     /// Where files dropped on the window go, as Discord's client names it:
@@ -1939,6 +1947,8 @@ pub enum Action {
     ToggleAsideSpoiler(usize),
     /// Give the file at this index of the thread beside's next message a random filename.
     RandomizeAsideStaged(usize),
+    /// Rename the file at `index` of the thread beside's next message.
+    RenameAsideStaged { index: usize, name: String },
     SetDraft(String),
     /// The `@` or `#` word being typed in the composer changed, or there's
     /// none now: its sigil and what follows it.
@@ -2017,6 +2027,10 @@ pub enum Action {
     ConfirmDelete,
     CancelDelete,
     Retry(String),
+    /// Clears a failed attachment preview and re-downloads it.
+    RetryPreview { item: String, index: usize },
+    /// Retries a picture URL that previously failed to load.
+    RetryPicture(String),
     CancelSend(String),
     /// Add files to the selected room's next message.
     Stage(Vec<PathBuf>),
@@ -2026,6 +2040,8 @@ pub enum Action {
     ToggleSpoiler(usize),
     /// Give the file at this index of the next message a random filename.
     RandomizeStaged(usize),
+    /// Rename the file at `index` of the next message.
+    RenameStaged { index: usize, name: String },
     /// Save the attachment at `index` of an item.
     SaveAttachment {
         item: String,
@@ -2354,11 +2370,12 @@ pub enum Action {
     },
     SetThreadPrivate(bool),
     /// Add files to the form's first message, take the one at this index
-    /// out, mark it as a spoiler or not, or randomize its filename.
+    /// out, mark it as a spoiler or not, or randomize/rename its filename.
     StageFirst(Vec<PathBuf>),
     UnstageFirst(usize),
     ToggleFirstSpoiler(usize),
     RandomizeFirstStaged(usize),
+    RenameFirstStaged { index: usize, name: String },
     /// Start the thread the form describes.
     CreateThread,
     /// Close the form, asking first if something was written; close it
@@ -2734,6 +2751,14 @@ pub enum Action {
     StripTracking(bool),
     /// Give uploaded files random filenames before sending.
     RandomizeFilenames(bool),
+    /// Strip EXIF/XMP/comment metadata from uploaded images before sending.
+    StripMetadata(bool),
+    /// Compress oversized static images before sending.
+    CompressImages(bool),
+    /// Set Discord picture disk cache limit per bucket in MiB.
+    PictureCacheMb(u32),
+    /// Clear cached Discord pictures and previews on disk.
+    ClearPictureCache,
     /// Turns nameplates off, or on again.
     HideNameplates(bool),
     /// Leave out messages from people this account blocked, rather than
@@ -2797,6 +2822,8 @@ pub enum Action {
     },
     /// Show the open profile card large.
     EnlargeProfile,
+    /// Retries loading the open Discord profile card or panel and its pictures.
+    RetryProfile(String),
     CloseProfile,
     /// Show the members of a role mentioned in a message, or stop.
     ShowRole(String),
@@ -3737,6 +3764,7 @@ impl Application {
         {
             self.effect_pictures.push(url.clone());
         }
+        self.state.failed_pictures.remove(&url);
         if self.state.pictures.insert(url, picture).is_none() && emoji {
             self.emoji_pictures += 1;
         }
@@ -3927,6 +3955,10 @@ impl Application {
                 Some(aside) => self.randomize_staged_in(aside.room.clone(), index),
                 None => vec![],
             },
+            Action::RenameAsideStaged { index, name } => match self.state.aside.as_ref() {
+                Some(aside) => self.rename_staged_in(aside.room.clone(), index, name),
+                None => vec![],
+            },
             Action::SelectRoom(id) => self.select_room(id),
             Action::MarkRead(id) => self.mark_read(id),
             Action::EditLast => self.edit_last(),
@@ -4007,6 +4039,18 @@ impl Application {
             Action::Retry(item) => {
                 self.queue_action(item, |room, item| Command::Retry { room, item })
             }
+            Action::RetryPreview { item, index } => {
+                self.queue_action(item, |room, item| Command::RetryPreview {
+                    room,
+                    item,
+                    index,
+                })
+            }
+            Action::RetryPicture(url) => {
+                self.state.failed_pictures.remove(&url);
+                self.requested_pictures.remove(&url);
+                self.load_pictures_first(vec![url])
+            }
             Action::CancelSend(item) if item.starts_with("c:") => {
                 self.cancel_command(&item);
                 vec![]
@@ -4021,6 +4065,7 @@ impl Application {
             Action::Unstage(index) => self.unstage(index),
             Action::ToggleSpoiler(index) => self.toggle_spoiler(index),
             Action::RandomizeStaged(index) => self.randomize_staged(index),
+            Action::RenameStaged { index, name } => self.rename_staged(index, name),
             Action::SaveAttachment { item, index, path } => self.save_attachment(item, index, path),
             Action::CopyAttachment { item, index } => self.copy_attachment(item, index),
             Action::ViewImage { item, index } => self.view_image(item, index),
@@ -4306,6 +4351,10 @@ impl Application {
             }
             Action::RandomizeFirstStaged(index) => {
                 self.randomize_first_staged(index);
+                vec![]
+            }
+            Action::RenameFirstStaged { index, name } => {
+                self.rename_first_staged(index, name);
                 vec![]
             }
             Action::CreateThread => self.create_thread(),
@@ -4792,6 +4841,24 @@ impl Application {
                 self.state.randomize_filenames = randomize;
                 vec![]
             }
+            Action::StripMetadata(strip) => {
+                self.state.strip_metadata = strip;
+                vec![]
+            }
+            Action::CompressImages(compress) => {
+                self.state.compress_images = compress;
+                vec![]
+            }
+            Action::PictureCacheMb(mb) => {
+                vec![Effect::Backend(Command::Discord(
+                    DiscordCommand::PictureCacheMb(mb),
+                ))]
+            }
+            Action::ClearPictureCache => {
+                vec![Effect::Backend(Command::Discord(
+                    DiscordCommand::ClearPictureCache,
+                ))]
+            }
             Action::HideNameplates(hide) => {
                 self.state.hide_nameplates = hide;
                 vec![]
@@ -4856,6 +4923,7 @@ impl Application {
                 }
                 vec![]
             }
+            Action::RetryProfile(user) => self.retry_profile(user),
             Action::CloseProfile => {
                 self.state.profile = None;
                 vec![]
@@ -5013,6 +5081,7 @@ impl Application {
             }
             Event::Picture { url, picture } => self.keep_picture(url, picture),
             Event::PictureFailed { url, permanent } => {
+                self.state.failed_pictures.insert(url.clone(), permanent);
                 if !permanent {
                     self.requested_pictures.remove(&url);
                 }

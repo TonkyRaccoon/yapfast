@@ -50,11 +50,14 @@ shows Discord's card, "Upload to #general", and a drop that can't go whole
 says why until Got It. They wait over the text as
 tiles: a picture's preview (made off the window's thread at 240 px and
 let go with its file) or a file's icon, either under the SPOILER cover
-once marked, the name and size, the randomize-name button (which picks
-a fresh 12-hex-character name while keeping the extension, or runs
-automatically when "Randomize uploaded file names" is enabled in
-Settings -> Messages), the spoiler button where the room has spoilers,
-and the X.
+once marked, the name and size, a rename button for editing the upload
+filename inline, the randomize-name button (which picks a fresh
+12-hex-character name while keeping the extension, or runs automatically
+when "Randomize uploaded file names" is enabled in Settings ->
+Messages), the spoiler button where the room has spoilers, and the X.
+When EXIF stripping or oversized-image compression is enabled in
+Settings -> Messages, images are sanitized or resized during upload
+preparation without modifying the file on disk.
 
 A message of one's own is edited in its row (`edit.rs`), tinted with
 Discord's edit tint: the text becomes a field of its own there, with the

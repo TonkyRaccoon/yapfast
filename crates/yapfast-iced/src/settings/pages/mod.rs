@@ -63,6 +63,10 @@ pub enum Pref {
     ReplyPing(bool),
     StripTracking(bool),
     RandomizeFilenames(bool),
+    StripMetadata(bool),
+    CompressImages(bool),
+    PictureCacheMb(u32, bool),
+    ClearPictureCache,
     Notifications(bool),
     NotificationText(bool),
     FlashTaskbar(bool),
@@ -270,6 +274,27 @@ impl Settings {
                 prefs.randomize_filenames = on;
                 cx.keep("randomize_filenames", on);
                 cx.dispatch(Action::RandomizeFilenames(on));
+            }
+            Pref::StripMetadata(on) => {
+                prefs.strip_metadata = Some(on);
+                cx.keep("strip_metadata", on);
+                cx.dispatch(Action::StripMetadata(on));
+            }
+            Pref::CompressImages(on) => {
+                prefs.compress_images = on;
+                cx.keep("compress_images", on);
+                cx.dispatch(Action::CompressImages(on));
+            }
+            Pref::PictureCacheMb(mb, done) => {
+                let mb = (mb.max(16) / 16 * 16).clamp(16, 512);
+                prefs.picture_cache_mb = Some(mb);
+                if done {
+                    cx.keep("picture_cache_mb", mb);
+                    cx.dispatch(Action::PictureCacheMb(mb));
+                }
+            }
+            Pref::ClearPictureCache => {
+                cx.dispatch(Action::ClearPictureCache);
             }
             Pref::Notifications(on) => {
                 prefs.notifications = Some(on);

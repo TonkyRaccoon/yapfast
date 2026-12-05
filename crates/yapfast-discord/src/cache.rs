@@ -11,10 +11,13 @@
 //! - `discord-profiles/`: each profile shown lately, outside servers or in
 //!   one, as Discord last gave it, for the [`PROFILES`] shown last. A card
 //!   shows it at once while Discord's answer comes.
-//! - `discord-pictures/`: avatars, banners, server icons, emoji and
-//!   stickers. Discord gives each version of a picture its own address, so
-//!   a kept one never goes stale. The least lately shown go past
-//!   [`PICTURES_SIZE`].
+//! - `discord-pictures/`: avatars, banners, decorations, badges and icons.
+//!   Discord gives each version of a picture its own address, so a kept one
+//!   never goes stale. Kept separate from `discord-cosmetics/` so heavy effects
+//!   or stickers never evict profile pictures.
+//! - `discord-cosmetics/`: profile effects, stickers, emoji and shop assets.
+//!   Both `discord-pictures/` and `discord-cosmetics/` prune least lately used
+//!   files past the configurable picture cache limit (default [`PICTURES_SIZE`]).
 //! - `discord-previews/`: the media proxy's previews of attachments and
 //!   links. The least lately shown go past [`PREVIEWS_SIZE`].
 //! - `discord-videos/`: the video playing, while it does; see [`videos`].
@@ -53,7 +56,10 @@ use std::{
     fmt::Write as _,
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, RwLock},
+    sync::{
+        Arc, Mutex, RwLock,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 
@@ -70,9 +76,9 @@ use crate::{
 
 /// Changes within this long go to disk together.
 const SAVE_DELAY: Duration = Duration::from_secs(20);
-/// Where on Discord's CDN the pictures Yapfast keeps live.
-const PICTURE_PATHS: [&str; 19] = [
-    "/assets/",
+/// Identity & icon paths on Discord's CDN, kept apart from heavy effects and
+/// stickers so large cosmetics never evict avatars or profile banners.
+const PROFILE_PICTURE_PATHS: [&str; 12] = [
     "/app-assets/",
     "/app-icons/",
     "/avatar-decoration-presets/",
@@ -82,12 +88,16 @@ const PICTURE_PATHS: [&str; 19] = [
     "/channel-icons/",
     "/clan-badges/",
     "/embed/avatars/",
-    "/guild-events/",
     "/guilds/",
     "/icons/",
+    "/role-icons/",
+];
+/// Cosmetic/asset CDN paths kept in their own cache bucket.
+const ASSET_PICTURE_PATHS: [&str; 7] = [
+    "/assets/",
+    "/guild-events/",
     "/media/v1/collectibles-shop/",
     "/profile-effects/",
-    "/role-icons/",
     "/splashes/",
     "/emojis/",
     "/stickers/",
@@ -95,8 +105,9 @@ const PICTURE_PATHS: [&str; 19] = [
 /// Minimum age before a cache hit updates the file's mtime for LRU pruning,
 /// avoiding a write-open syscall on every avatar read.
 const TOUCH_AFTER: Duration = Duration::from_secs(60 * 60);
-/// The most the kept pictures take; the least lately shown go first.
+/// Default size budget per picture cache bucket; configurable via [`set_picture_cache_mb`].
 const PICTURES_SIZE: u64 = 64 * 1024 * 1024;
+static PICTURE_CACHE_BYTES: AtomicU64 = AtomicU64::new(PICTURES_SIZE);
 /// The most the kept previews take; the least lately shown go first.
 const PREVIEWS_SIZE: u64 = 192 * 1024 * 1024;
 /// The most the favourite GIFs' thumbnails take; the least lately shown go
@@ -196,7 +207,11 @@ pub fn keep_in(file: PathBuf) {
             if let Some(previews) = &previews {
                 prune(previews, PREVIEWS_SIZE, usize::MAX);
             }
-            prune(&pictures, PICTURES_SIZE, usize::MAX);
+            let pictures_limit = PICTURE_CACHE_BYTES.load(Ordering::Relaxed);
+            prune(&pictures, pictures_limit, usize::MAX);
+            if let Some(cosmetics) = cosmetics_pictures() {
+                prune(&cosmetics, pictures_limit, usize::MAX);
+            }
             // Downloads Yapfast didn't finish before it last closed.
             for_each_file(&gifs, |file| {
                 if is_gif_download(file) {
@@ -271,6 +286,39 @@ fn pictures() -> Option<PathBuf> {
     Some(file()?.with_file_name("discord-pictures"))
 }
 
+fn cosmetics_pictures() -> Option<PathBuf> {
+    Some(file()?.with_file_name("discord-cosmetics"))
+}
+
+/// Sets the disk cache limit per picture bucket in MiB (clamped to 16..=512 MiB)
+/// and prunes oversized caches in the background.
+pub fn set_picture_cache_mb(mb: u32) {
+    let bytes = u64::from(mb.clamp(16, 512)) * 1024 * 1024;
+    let previous = PICTURE_CACHE_BYTES.swap(bytes, Ordering::Relaxed);
+    if bytes < previous {
+        let pictures = pictures();
+        let cosmetics = cosmetics_pictures();
+        std::thread::spawn(move || {
+            if let Some(dir) = pictures {
+                prune(&dir, bytes, usize::MAX);
+            }
+            if let Some(dir) = cosmetics {
+                prune(&dir, bytes, usize::MAX);
+            }
+        });
+    }
+}
+
+/// Clears cached Discord pictures, cosmetics assets and previews on disk.
+pub fn clear_picture_cache() {
+    let dirs = [pictures(), cosmetics_pictures(), previews()];
+    std::thread::spawn(move || {
+        for dir in dirs.into_iter().flatten() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    });
+}
+
 fn previews() -> Option<PathBuf> {
     Some(file()?.with_file_name("discord-previews"))
 }
@@ -290,7 +338,11 @@ pub fn favorite_gifs() -> Option<Vec<crate::gifs::Favorite>> {
 /// How many pictures this login has kept, for telling a start that has never
 /// shown one from one whose cache was filled before.
 pub fn pictures_kept() -> usize {
-    pictures().map(|folder| kept_in(&folder)).unwrap_or(0)
+    let avatars = pictures().map(|folder| kept_in(&folder)).unwrap_or(0);
+    let assets = cosmetics_pictures()
+        .map(|folder| kept_in(&folder))
+        .unwrap_or(0);
+    avatars + assets
 }
 
 /// The files `folder` holds, which is none that isn't there.
@@ -890,10 +942,18 @@ fn picture_file(url: &str) -> Option<KeptPicture> {
     let proxied = host == "media.discordapp.net"
         || host.starts_with("images-ext-") && host.ends_with(".discordapp.net")
         || crate::client::test_server().is_some_and(|server| url.starts_with(server));
-    let public = PICTURE_PATHS.iter().any(|kept| path.starts_with(kept));
+    let is_profile_pic = PROFILE_PICTURE_PATHS
+        .iter()
+        .any(|kept| path.starts_with(kept));
+    let is_asset_pic = !is_profile_pic
+        && ASSET_PICTURE_PATHS
+            .iter()
+            .any(|kept| path.starts_with(kept));
     let name = hash(&unsigned(url));
-    if public {
+    if is_profile_pic {
         Some(KeptPicture::Plain(pictures()?.join(name)))
+    } else if is_asset_pic {
+        Some(KeptPicture::Plain(cosmetics_pictures()?.join(name)))
     } else if proxied {
         Some(KeptPicture::Sealed(previews()?.join(name)))
     } else {
@@ -1120,6 +1180,7 @@ pub fn forget() {
     }
     for directory in [
         pictures(),
+        cosmetics_pictures(),
         previews(),
         gifs(),
         gif_home(),
@@ -1368,15 +1429,30 @@ mod tests {
                 "https://media.discordapp.net/attachments/2/3/a.png?ex=1&is=2&hm=3&width=400";
             let resigned =
                 "https://media.discordapp.net/attachments/2/3/a.png?ex=7&is=8&hm=9&width=400";
+            let effect = "https://cdn.discordapp.com/profile-effects/9/effect.png";
             let original = "https://cdn.discordapp.com/attachments/2/3/a.png";
             keep_picture(avatar, b"avatar".to_vec()).await;
             keep_picture(decoration, b"deco".to_vec()).await;
             keep_picture(badge, b"badge".to_vec()).await;
+            keep_picture(effect, b"effect".to_vec()).await;
             keep_picture(preview, b"preview".to_vec()).await;
             keep_picture(original, b"original".to_vec()).await;
             assert_eq!(picture(avatar).await.as_deref(), Some(&b"avatar"[..]));
             assert_eq!(picture(decoration).await.as_deref(), Some(&b"deco"[..]));
             assert_eq!(picture(badge).await.as_deref(), Some(&b"badge"[..]));
+            assert_eq!(picture(effect).await.as_deref(), Some(&b"effect"[..]));
+            assert!(
+                picture_file(avatar)
+                    .unwrap()
+                    .file()
+                    .starts_with(pictures().unwrap())
+            );
+            assert!(
+                picture_file(effect)
+                    .unwrap()
+                    .file()
+                    .starts_with(cosmetics_pictures().unwrap())
+            );
             assert!(picture_is_kept_within(decoration, 4));
             assert!(!picture_is_kept_within(decoration, 3));
             assert_eq!(picture(resigned).await.as_deref(), Some(&b"preview"[..]));

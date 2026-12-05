@@ -452,6 +452,15 @@ fn a_closed_avatar_viewer_releases_its_picture_and_ignores_late_downloads() {
 
 #[test]
 fn transient_picture_failure_allows_retry_while_permanent_stays_deduplicated() {
+    let asked = |effects: Vec<Effect>| -> Vec<String> {
+        effects
+            .into_iter()
+            .flat_map(|effect| match effect {
+                Effect::Backend(Command::Discord(DiscordCommand::Pictures(urls))) => urls,
+                _ => vec![],
+            })
+            .collect()
+    };
     let mut app = connected();
     assert_eq!(
         asked(app.dispatch(Action::LoadPictures(vec![
@@ -469,12 +478,22 @@ fn transient_picture_failure_allows_retry_while_permanent_stays_deduplicated() {
         permanent: true,
     });
     assert_eq!(
+        app.state.failed_pictures.get("transient.png"),
+        Some(&false)
+    );
+    assert_eq!(app.state.failed_pictures.get("permanent.png"), Some(&true));
+    assert_eq!(
         asked(app.dispatch(Action::LoadPictures(vec![
             "transient.png".into(),
             "permanent.png".into(),
         ]))),
         ["transient.png"]
     );
+    assert_eq!(
+        asked(app.dispatch(Action::RetryPicture("permanent.png".into()))),
+        ["permanent.png"]
+    );
+    assert!(!app.state.failed_pictures.contains_key("permanent.png"));
 }
 
 #[test]

@@ -15,7 +15,7 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use iced::{
     Alignment, Border, Color, Element, Length, Padding, Size, Task,
-    widget::{button, column, container, row, stack, text},
+    widget::{button, column, container, row, stack, text, text_input},
 };
 use yapfast_core::{
     application::Action,
@@ -38,7 +38,8 @@ pub const TRAY: f32 = 152.0;
 const TILE: Size = Size::new(120.0, 140.0);
 const TILE_PICTURE: f32 = 86.0;
 /// The tiles' round buttons, on a dark disc.
-const TILE_BUTTON: f32 = 28.0;
+const TILE_BUTTON: f32 = 24.0;
+const RENAME_FIELD: &str = "staged-rename-field";
 const DISC: Color = crate::style::SMOKE;
 /// The drop card's width, and the dim under it, a shade lighter than a
 /// dialog's.
@@ -69,6 +70,11 @@ pub enum Event {
     UnstageFirst(usize),
     SpoilerFirst(usize),
     RandomizeFirst(usize),
+    /// Inline manual filename editing for any staged tile.
+    RenameStart(Place, usize, String),
+    RenameInput(String),
+    RenameCommit,
+    RenameCancel,
     /// A file's preview was made, or couldn't be.
     Preview(PathBuf, Option<Arc<Picture>>),
     /// Files dragged over the window, dropped (one at a time), the drop
@@ -115,6 +121,8 @@ pub struct Uploads {
     /// The staged lists the previews were last made for, by place and
     /// length: the channel's, the thread's and the New Thread form's.
     pub staged_seen: [usize; 6],
+    /// Currently edited staged tile: `(place, index, draft_filename)`.
+    pub renaming: Option<(Place, usize, String)>,
     pub drop: Drop,
 }
 
@@ -175,6 +183,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::batch([app.sync(), crate::composer::refocus(app)])
         }
         Event::Unstage(index) => {
+            app.uploads.renaming = None;
             app.client.dispatch(Action::Unstage(index));
             app.sync()
         }
@@ -183,6 +192,7 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.sync()
         }
         Event::Randomize(index) => {
+            app.uploads.renaming = None;
             app.client.dispatch(Action::RandomizeStaged(index));
             app.sync()
         }
@@ -240,8 +250,44 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
             app.sync()
         }
         Event::RandomizeFirst(index) => {
+            app.uploads.renaming = None;
             app.client.dispatch(Action::RandomizeFirstStaged(index));
             app.sync()
+        }
+        Event::RenameStart(place, index, current) => {
+            let toggle_off = app
+                .uploads
+                .renaming
+                .as_ref()
+                .is_some_and(|(p, i, _)| *p == place && *i == index);
+            if toggle_off {
+                app.uploads.renaming = None;
+                return Task::none();
+            }
+            app.uploads.renaming = Some((place, index, current));
+            iced::widget::operation::focus(iced::widget::Id::new(RENAME_FIELD))
+        }
+        Event::RenameInput(value) => {
+            if let Some((_, _, draft)) = &mut app.uploads.renaming {
+                *draft = value;
+            }
+            Task::none()
+        }
+        Event::RenameCommit => {
+            let Some((place, index, name)) = app.uploads.renaming.take() else {
+                return Task::none();
+            };
+            let action = match place {
+                Place::Channel => Action::RenameStaged { index, name },
+                Place::Aside => Action::RenameAsideStaged { index, name },
+                Place::First => Action::RenameFirstStaged { index, name },
+            };
+            app.client.dispatch(action);
+            app.sync()
+        }
+        Event::RenameCancel => {
+            app.uploads.renaming = None;
+            Task::none()
         }
         Event::Preview(path, picture) => {
             // Unless it was taken out meanwhile.
@@ -449,7 +495,7 @@ fn form_shown(ctx: crate::ctx::Ctx<'_>) -> bool {
 /// Which files waiting: the channel composer's, the thread beside's or
 /// the New Thread form's first message's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Place {
+pub enum Place {
     Channel,
     Aside,
     First,
@@ -570,12 +616,30 @@ fn staged_tile<'a>(
             }
         }
     };
-    let words = column![
+    let renaming = ctx
+        .uploads
+        .renaming
+        .as_ref()
+        .filter(|(p, i, _)| *p == place && *i == index)
+        .map(|(_, _, draft)| draft.as_str());
+    let name_line: Element<'a, Message> = if let Some(draft) = renaming {
+        text_input("Filename", draft)
+            .id(iced::widget::Id::new(RENAME_FIELD))
+            .size(12)
+            .padding([2, 4])
+            .on_input(|text| Message::Write(Write::Uploads(Event::RenameInput(text))))
+            .on_submit(Message::Write(Write::Uploads(Event::RenameCommit)))
+            .into()
+    } else {
         text(file.name.clone())
             .size(13)
             .font(MEDIUM)
             .color(theme.text)
-            .wrapping(text::Wrapping::None),
+            .wrapping(text::Wrapping::None)
+            .into()
+    };
+    let words = column![
+        name_line,
         text(chat::file_size(file.size))
             .size(12)
             .color(theme.muted)
@@ -591,6 +655,16 @@ fn staged_tile<'a>(
         .height(TILE.height)
         .style(move |_| rounded(ground, 8));
     let mut buttons = row![].spacing(4);
+    buttons = buttons.push(disc_button(
+        ctx,
+        Icon::Pencil,
+        format!("Rename {}", file.name),
+        Message::Write(Write::Uploads(Event::RenameStart(
+            place,
+            index,
+            file.name.clone(),
+        ))),
+    ));
     buttons = buttons.push(disc_button(
         ctx,
         Icon::Refresh,

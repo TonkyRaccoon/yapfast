@@ -80,6 +80,8 @@ impl<'a> Page<'a> {
             ),
         ]);
         parts.extend(self.restart_row());
+        let cache_mb = prefs.picture_cache_mb.unwrap_or(64).clamp(16, 512);
+        let cache_ink = crate::theme::rgb(theme.text);
         parts.extend([
             self.flip(
                 "Encode streams with the GPU",
@@ -92,6 +94,30 @@ impl<'a> Page<'a> {
                 "Show your own preview at the stream's resolution and frame rate. Uses more resources and applies to the next stream.",
                 self.cx.layout.voice.enhanced_live_preview,
                 Pref::EnhancedLivePreview,
+            ),
+            form::heading(theme, "DISK CACHE"),
+            slider(
+                "Picture cache size limit",
+                cache_mb,
+                512,
+                |mb| pref(Pref::PictureCacheMb(mb, false)),
+            )
+            .step(16)
+            .mark(false)
+            .shown(format!("{cache_mb} MB"))
+            .on_release(pref(Pref::PictureCacheMb(cache_mb, true)))
+            .view(theme),
+            form::beside(
+                text("Avatars and profile icons are kept apart from stickers and profile effects so heavy cosmetics don't evict profiles.")
+                    .size(13)
+                    .color(theme.muted),
+                action(
+                    theme,
+                    "Clear cache",
+                    Kind::Plain,
+                    Some(pref(Pref::ClearPictureCache)),
+                )
+                .icon(self.cx.look.icon(Icon::Trash, 16, cache_ink)),
             ),
             self.network_section(),
             self.flip(

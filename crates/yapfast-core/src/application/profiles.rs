@@ -234,9 +234,13 @@ impl Application {
         for view in self.loading_profiles(&user) {
             view.loading = false;
             match &result {
-                Ok(profile) => fill_profile(view, profile),
+                Ok(profile) => {
+                    view.failed = false;
+                    fill_profile(view, profile);
+                }
                 Err(_) if view.kept => {}
                 Err(_) => {
+                    view.failed = true;
                     view.note = Some("Discord didn't share the rest of this profile.".into());
                 }
             }
@@ -696,6 +700,53 @@ impl Application {
     /// Another account, or none: what Discord gave the last one goes.
     pub(super) fn forget_activity_links(&mut self) {
         self.activity_links = ActivityLinks::default();
+    }
+
+    /// Retries loading a Discord profile that failed and re-requests any failed
+    /// pictures on it.
+    pub(super) fn retry_profile(&mut self, user: String) -> Vec<Effect> {
+        if self.state.preview || !self.state.discord_online {
+            return vec![];
+        }
+        let mut urls = Vec::new();
+        for view in [&mut self.state.profile, &mut self.state.panel_profile]
+            .into_iter()
+            .filter_map(Option::as_mut)
+            .filter(|view| view.profile.id == user)
+            .map(Arc::make_mut)
+        {
+            view.loading = true;
+            view.failed = false;
+            view.note = None;
+            urls.extend(priority_profile_urls(&self.state, &view.profile));
+        }
+        for url in &urls {
+            self.state.failed_pictures.remove(url);
+            self.requested_pictures.remove(url);
+        }
+        let mut effects = self.load_pictures_first(urls);
+        let room = self
+            .state
+            .selected_room()
+            .filter(|room| room.network == Network::Discord)
+            .map(|room| room.id.clone())
+            .or_else(|| {
+                self.state
+                    .rooms
+                    .iter()
+                    .find(|room| room.network == Network::Discord)
+                    .map(|room| room.id.clone())
+            });
+        if let Some(room) = room {
+            effects.push(Effect::Backend(Command::Discord(DiscordCommand::Profile {
+                room,
+                user,
+                effect: self.state.cosmetics.effects,
+                frame: self.state.cosmetics.frames,
+                badges: self.state.cosmetics.badges,
+            })));
+        }
+        effects
     }
 }
 

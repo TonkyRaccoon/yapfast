@@ -89,6 +89,7 @@ pub mod stream_audio;
 pub mod stream_worker;
 pub mod theme;
 pub mod themes;
+pub mod upload_media;
 #[cfg(feature = "discord")]
 pub mod video;
 #[cfg(feature = "discord")]

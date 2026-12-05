@@ -129,13 +129,21 @@ impl Application {
             return vec![];
         };
         let require_tag = self.forum_info(&room).is_some_and(|info| info.require_tag);
+        let strip_metadata = self.state.strip_metadata;
+        let compress_to = self.state.compress_images.then(|| {
+            self.state
+                .rooms
+                .iter()
+                .find(|listed| listed.id == room)
+                .map_or(0, |listed| listed.upload_limit)
+        });
         let files: Vec<chat::OutgoingFile> = self
             .state
             .staged
             .get(&room)
             .into_iter()
             .flatten()
-            .map(chat::OutgoingFile::from_staged)
+            .map(|file| chat::OutgoingFile::from_staged_with(file, strip_metadata, compress_to))
             .collect();
         let can_attach = self
             .state

@@ -38,6 +38,8 @@ pub(super) struct PendingFile {
     name: String,
     size: u64,
     spoiler: bool,
+    strip_metadata: bool,
+    compress_to: Option<u64>,
 }
 
 /// Messages loaded with no gap between them, and what's known of what's
@@ -778,22 +780,32 @@ impl OpenChannel {
         }
         let files = files
             .into_iter()
-            .map(|OutgoingFile { path, name, spoiler }| {
-                let metadata =
-                    std::fs::metadata(&path).map_err(|_| "Yapfast could not read a file.")?;
-                let original = path
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .filter(|_| metadata.is_file())
-                    .ok_or("Choose a file to send.")?;
-                let name = if name.is_empty() { original } else { name };
-                Ok(PendingFile {
-                    path,
-                    name,
-                    size: metadata.len(),
-                    spoiler,
-                })
-            })
+            .map(
+                |OutgoingFile {
+                     path,
+                     name,
+                     spoiler,
+                     strip_metadata,
+                     compress_to,
+                 }| {
+                    let metadata =
+                        std::fs::metadata(&path).map_err(|_| "Yapfast could not read a file.")?;
+                    let original = path
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                        .filter(|_| metadata.is_file())
+                        .ok_or("Choose a file to send.")?;
+                    let name = if name.is_empty() { original } else { name };
+                    Ok(PendingFile {
+                        path,
+                        name,
+                        size: metadata.len(),
+                        spoiler,
+                        strip_metadata,
+                        compress_to,
+                    })
+                },
+            )
             .collect::<Result<Vec<_>, &'static str>>()?;
         let reply = match reply {
             Some(item) => Some(
@@ -849,15 +861,20 @@ impl OpenChannel {
         let files: Vec<_> = pending
             .files
             .iter()
-            .map(|file| (file.path.clone(), file.name.clone(), file.spoiler))
+            .map(|file| OutgoingFile {
+                path: file.path.clone(),
+                name: file.name.clone(),
+                spoiler: file.spoiler,
+                strip_metadata: file.strip_metadata,
+                compress_to: file.compress_to,
+            })
             .collect();
         tokio::spawn(async move {
             let result = async {
                 let mut read = Vec::with_capacity(files.len());
-                for (path, name, spoiler) in files {
-                    let data = tokio::fs::read(&path)
-                        .await
-                        .map_err(|_| format!("Yapfast could not read {name}."))?;
+                for file in files {
+                    let spoiler = file.spoiler;
+                    let (name, data) = crate::upload_media::prepare_upload(&file).await?;
                     read.push((upload_name(&name, spoiler), data));
                 }
                 let sending = yapfast_discord::api::Sending {
@@ -906,6 +923,40 @@ impl OpenChannel {
                 .any(|pending| pending.nonce == nonce && pending.failed)
         {
             self.start_send(discord, done, nonce);
+        }
+    }
+
+    /// Clears a failed attachment preview and requests it again.
+    pub fn retry_preview(
+        &mut self,
+        discord: &Discord,
+        done: &UnboundedSender<Done>,
+        item: &str,
+        index: usize,
+    ) {
+        let Some((preview, still)) = self
+            .attachment(item, index)
+            .map(|attachment| (attachment.preview_url.clone(), attachment.still_url.clone()))
+        else {
+            return;
+        };
+        let urls: Vec<String> = preview.into_iter().chain(still).collect();
+        if urls.is_empty() {
+            return;
+        }
+        {
+            let mut cache = self
+                .previews
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            for url in &urls {
+                cache.remove(url);
+            }
+        }
+        for url in urls {
+            self.pictures.remove(&url);
+            self.requested.remove(&url);
+            self.fetch_picture(discord, done, url);
         }
     }
 

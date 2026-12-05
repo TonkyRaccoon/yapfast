@@ -346,6 +346,13 @@ impl Staged {
     /// The file at `path`, if it's one a message here may carry: at most
     /// `limit` bytes.
     pub fn read(path: PathBuf, limit: u64) -> Result<Self, String> {
+        Self::read_for(path, limit, false)
+    }
+
+    /// Reads file metadata for staging; when `compress_images` is true, static
+    /// images larger than `limit` are allowed up to [`crate::upload_media::MAX_COMPRESSIBLE_IMAGE`]
+    /// so they can be compressed on upload.
+    pub fn read_for(path: PathBuf, limit: u64, compress_images: bool) -> Result<Self, String> {
         let name = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
@@ -354,11 +361,17 @@ impl Staged {
             .ok()
             .filter(std::fs::Metadata::is_file)
             .ok_or_else(|| format!("Yapfast could not read {name}."))?;
-        if metadata.len() > limit {
+        let effective_limit = if compress_images && crate::upload_media::is_compressible_image(&path)
+        {
+            limit.max(crate::upload_media::MAX_COMPRESSIBLE_IMAGE)
+        } else {
+            limit
+        };
+        if metadata.len() > effective_limit {
             return Err(format!(
                 "{name} is {}; files here can be up to {}.",
                 file_size(metadata.len()),
-                file_size(limit)
+                file_size(effective_limit)
             ));
         }
         let image = path
@@ -381,6 +394,38 @@ impl Staged {
     pub fn randomize_name(&mut self) {
         self.name = random_filename(&self.name);
     }
+
+    /// Sets a custom upload filename sanitized from `raw`, keeping the current
+    /// extension when the user omits one.
+    pub fn rename(&mut self, raw: &str) {
+        if let Some(clean) = sanitize_upload_name(raw, &self.name) {
+            self.name = clean;
+        }
+    }
+}
+
+/// Sanitizes a manually entered upload filename, stripping path separators and
+/// any manual `SPOILER_` prefix while preserving `current`'s extension if none
+/// was typed.
+pub fn sanitize_upload_name(raw: &str, current: &str) -> Option<String> {
+    let trimmed = raw
+        .trim()
+        .replace(['/', '\\', '\0'], "_")
+        .trim_start_matches('.')
+        .to_owned();
+    let base = trimmed.strip_prefix("SPOILER_").unwrap_or(&trimmed).trim();
+    if base.is_empty() {
+        return None;
+    }
+    if Path::new(base).extension().is_none()
+        && let Some(ext) = Path::new(current)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .filter(|ext| !ext.is_empty())
+    {
+        return Some(format!("{base}.{ext}"));
+    }
+    Some(base.to_owned())
 }
 
 /// Generates a random 12-character filename preserving `original`'s extension
@@ -415,6 +460,15 @@ impl Refusal {
     /// Why files dropped with `staged` waiting and a limit of `limit` bytes
     /// each can't go, if they can't.
     pub fn of(paths: &[PathBuf], staged: usize, limit: u64) -> Option<Self> {
+        Self::of_with(paths, staged, limit, false)
+    }
+
+    pub fn of_with(
+        paths: &[PathBuf],
+        staged: usize,
+        limit: u64,
+        compress_images: bool,
+    ) -> Option<Self> {
         if paths.is_empty() || !paths.iter().all(|path| path.is_file()) {
             return Some(Self::Invalid);
         }
@@ -423,8 +477,18 @@ impl Refusal {
         }
         paths
             .iter()
-            .any(|path| std::fs::metadata(path).is_ok_and(|metadata| metadata.len() > limit))
-            .then_some(Self::TooLarge(limit))
+            .find_map(|path| {
+                let effective = if compress_images
+                    && crate::upload_media::is_compressible_image(path)
+                {
+                    limit.max(crate::upload_media::MAX_COMPRESSIBLE_IMAGE)
+                } else {
+                    limit
+                };
+                std::fs::metadata(path)
+                    .is_ok_and(|metadata| metadata.len() > effective)
+                    .then_some(Self::TooLarge(effective))
+            })
     }
 
     pub fn title(&self) -> &'static str {
@@ -456,14 +520,24 @@ pub struct OutgoingFile {
     pub name: String,
     /// Marked as a spoiler, which only Discord keeps.
     pub spoiler: bool,
+    /// Strip EXIF/XMP/comment metadata from uploaded images.
+    pub strip_metadata: bool,
+    /// Resize/compress oversized static images to fit at most this byte limit.
+    pub compress_to: Option<u64>,
 }
 
 impl OutgoingFile {
     pub fn from_staged(file: &Staged) -> Self {
+        Self::from_staged_with(file, false, None)
+    }
+
+    pub fn from_staged_with(file: &Staged, strip_metadata: bool, compress_to: Option<u64>) -> Self {
         Self {
             path: file.path.clone(),
             name: file.name.clone(),
             spoiler: file.spoiler,
+            strip_metadata,
+            compress_to,
         }
     }
 }
@@ -478,6 +552,8 @@ impl From<PathBuf> for OutgoingFile {
             path,
             name,
             spoiler: false,
+            strip_metadata: false,
+            compress_to: None,
         }
     }
 }
@@ -2574,6 +2650,12 @@ pub enum Command {
         room: String,
         item: String,
     },
+    /// Clears the failed preview cache for attachment `index` on `item` and re-downloads it.
+    RetryPreview {
+        room: String,
+        item: String,
+        index: usize,
+    },
     Cancel {
         room: String,
         item: String,
@@ -3136,6 +3218,10 @@ pub enum DiscordCommand {
     /// holding none in memory: what a start prefetches so that the picker's
     /// first look finds its emoji kept. See [`Pictures::prefetch`].
     PrefetchPictures(Vec<String>),
+    /// Updates the disk cache size budget for Discord pictures in MiB.
+    PictureCacheMb(u32),
+    /// Deletes cached Discord picture files on disk.
+    ClearPictureCache,
     /// Uses a bot's button or select menu, or submits the form it opened,
     /// as the person just did. [`Event::InteractionSucceeded`],
     /// [`Event::InteractionFailed`], [`Event::InteractionModal`] or, with no

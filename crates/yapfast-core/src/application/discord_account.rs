@@ -567,6 +567,7 @@ impl Application {
             let pictures = &self.state.pictures;
             self.requested_pictures
                 .retain(|url| pictures.contains_key(url));
+            self.state.failed_pictures.clear();
         }
         if let Some(account) = &snapshot.account {
             self.state.account_username =

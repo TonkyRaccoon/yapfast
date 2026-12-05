@@ -69,6 +69,8 @@ pub enum Event {
     /// Save a message's attachment, or copy its picture.
     Save(String, usize),
     Copy(String, usize),
+    /// Retry downloading a failed attachment preview.
+    RetryPreview(String, usize),
     /// A right click on a message's picture or video, in the timeline or
     /// here: its menu at the pointer.
     Menu(String, usize, bool),
@@ -215,6 +217,9 @@ impl Viewed {
                 }
             }
             Event::Copy(item, index) => cx.dispatch(Action::CopyAttachment { item, index }),
+            Event::RetryPreview(item, index) => {
+                cx.dispatch(Action::RetryPreview { item, index });
+            }
             Event::FavoriteGif(item, index) => {
                 cx.dispatch(Action::FavoriteMessageGif { item, index });
             }

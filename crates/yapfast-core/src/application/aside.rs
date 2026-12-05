@@ -68,7 +68,7 @@ impl AppState {
     /// message, if they can't.
     pub fn aside_drop_refusal(&self, paths: &[PathBuf]) -> Option<chat::Refusal> {
         let limit = self.aside_room().map_or(0, |room| room.upload_limit);
-        chat::Refusal::of(paths, self.aside_staged().len(), limit)
+        chat::Refusal::of_with(paths, self.aside_staged().len(), limit, self.compress_images)
     }
 
     /// Whether the thread beside's next files can be marked as spoilers.

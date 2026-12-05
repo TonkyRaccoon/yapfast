@@ -308,7 +308,50 @@ pub(super) fn profile_body<'a>(
         body = body.push(note_editor(ctx, &inks));
     }
     if !look.note.is_empty() {
-        body = body.push(text(look.note.as_str()).size(13).color(inks.ink3));
+        if look.profile_failed {
+            let refresh_ink = rgb(theme.text);
+            let retry = action(
+                theme,
+                "Retry",
+                Kind::Plain,
+                Some(Message::Profile(Event::Retry(profile.id.clone()))),
+            )
+            .icon(ctx.look.icon(Icon::Refresh, 14, refresh_ink));
+            body = body.push(
+                row![
+                    container(text(look.note.as_str()).size(13).color(inks.ink3))
+                        .width(Length::Fill),
+                    retry,
+                ]
+                .spacing(8)
+                .align_y(Alignment::Center),
+            );
+        } else {
+            body = body.push(text(look.note.as_str()).size(13).color(inks.ink3));
+        }
+    }
+    if let Some(avatar_url) = profile
+        .avatar
+        .as_ref()
+        .filter(|url| ctx.state.failed_pictures.contains_key(url.as_str()))
+    {
+        let refresh_ink = rgb(theme.text);
+        let retry_avatar = action(
+            theme,
+            "Retry avatar",
+            Kind::Plain,
+            Some(Message::Profile(Event::RetryPicture(avatar_url.clone()))),
+        )
+        .icon(ctx.look.icon(Icon::Refresh, 14, refresh_ink));
+        body = body.push(
+            row![
+                container(text("Avatar failed to load.").size(12).color(inks.ink3))
+                    .width(Length::Fill),
+                retry_avatar,
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+        );
     }
     if mode == Mode::Card && look.own {
         let pencil = ctx.look.icon(Icon::Pencil, 18, rgb(theme.on_accent));

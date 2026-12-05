@@ -687,4 +687,43 @@ fn randomize_filenames_renames_staged_and_manual_toggle_rotates_name() {
     assert_ne!(auto, "notes.txt");
     assert!(auto.ends_with(".txt"));
     assert_eq!(auto.len(), 16);
+
+    app.dispatch(Action::RenameStaged {
+        index: 0,
+        name: "SPOILER_my../report".into(),
+    });
+    assert_eq!(app.state.staged()[0].name, "my.._report.txt");
+
+    let oversized = folder.path().join("huge.png");
+    std::fs::File::create(&oversized)
+        .unwrap()
+        .set_len(55 * 1024 * 1024)
+        .unwrap();
+    let compress_candidate = folder.path().join("big_photo.jpg");
+    std::fs::File::create(&compress_candidate)
+        .unwrap()
+        .set_len(12 * 1024 * 1024)
+        .unwrap();
+    let mut room_app = connected();
+    room_app.dispatch(Action::StripMetadata(true));
+    room_app.dispatch(Action::CompressImages(true));
+    assert!(
+        room_app
+            .state
+            .drop_refusal(std::slice::from_ref(&compress_candidate))
+            .is_none()
+    );
+    assert!(
+        room_app
+            .state
+            .drop_refusal(std::slice::from_ref(&oversized))
+            .is_some()
+    );
+    room_app.dispatch(Action::Stage(vec![compress_candidate]));
+    assert_eq!(room_app.state.staged().len(), 1);
+    let Command::Send { files, .. } = send_command(room_app.dispatch(Action::Send)) else {
+        unreachable!()
+    };
+    assert!(files[0].strip_metadata);
+    assert!(files[0].compress_to.is_some());
 }

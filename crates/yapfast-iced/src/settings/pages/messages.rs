@@ -101,6 +101,18 @@ impl<'a> Page<'a> {
                 Pref::RandomizeFilenames,
             ),
             self.flip(
+                "Strip EXIF and metadata from uploaded images",
+                "Removes camera EXIF, XMP and text metadata from PNG, JPEG and WebP images before uploading.",
+                prefs.strip_metadata.unwrap_or(true),
+                Pref::StripMetadata,
+            ),
+            self.flip(
+                "Compress oversized images before uploading",
+                "Automatically resizes and compresses static PNG, JPEG and WebP images larger than the conversation's limit.",
+                prefs.compress_images,
+                Pref::CompressImages,
+            ),
+            self.flip(
                 "Peek at channels",
                 "Hold Alt over a channel or DM in the list to see its newest messages without opening it or marking it read.",
                 self.cx.layout.peek_channels,

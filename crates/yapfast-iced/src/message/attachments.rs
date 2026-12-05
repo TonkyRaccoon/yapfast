@@ -399,18 +399,34 @@ pub fn file_row<'a>(
                 .color(theme.muted),
         );
     }
-    row![
+    let mut controls = row![
         ctx.look.glyph(icon, FILE_ICON, theme.accent),
         container(words).width(Length::Fill).clip(true),
+    ]
+    .spacing(12)
+    .align_y(Alignment::Center);
+    if attachment.image && attachment.preview_failed {
+        controls = controls.push(
+            ctx.look
+                .icon_button(
+                    Icon::Refresh,
+                    "Retry preview",
+                    Message::Image(crate::image_viewer::Event::RetryPreview(
+                        item.to_owned(),
+                        index,
+                    )),
+                )
+                .size(32.0, 20),
+        );
+    }
+    controls = controls.push(
         ctx.look
             .icon_button(
                 Icon::Download,
                 "Save",
-                Message::Image(crate::image_viewer::Event::Save(item.to_owned(), index))
+                Message::Image(crate::image_viewer::Event::Save(item.to_owned(), index)),
             )
             .size(32.0, 20),
-    ]
-    .spacing(12)
-    .align_y(Alignment::Center)
-    .into()
+    );
+    controls.into()
 }

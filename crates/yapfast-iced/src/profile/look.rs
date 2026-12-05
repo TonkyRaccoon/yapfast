@@ -90,6 +90,8 @@ pub struct Look {
     pub friends_since: String,
     /// Loading, or why there's no more.
     pub note: String,
+    /// True when fetching the Discord profile failed without a cached fallback.
+    pub profile_failed: bool,
     /// The mutual friends' presences, in their order.
     pub presences: Vec<Presence>,
     /// The wishlist's line: why it doesn't show, or that it's private.
@@ -252,6 +254,7 @@ impl Look {
             } else {
                 view.note.clone().unwrap_or_default()
             },
+            profile_failed: !view.loading && view.failed,
             presences: profile
                 .friends
                 .iter()

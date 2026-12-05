@@ -276,6 +276,9 @@ pub struct Prefs {
     pub reply_ping: Option<bool>,
     pub strip_tracking: Option<bool>,
     pub randomize_filenames: bool,
+    pub strip_metadata: Option<bool>,
+    pub compress_images: bool,
+    pub picture_cache_mb: Option<u32>,
     pub share_typing: Option<bool>,
     pub animate: Animate,
     /// Appearance's profile switches, and nameplates.
@@ -766,6 +769,9 @@ impl Layout {
             Action::SetCosmetics(self.prefs.cosmetics()),
             Action::StripTracking(self.prefs.strip_tracking.unwrap_or(true)),
             Action::RandomizeFilenames(self.prefs.randomize_filenames),
+            Action::StripMetadata(self.prefs.strip_metadata.unwrap_or(true)),
+            Action::CompressImages(self.prefs.compress_images),
+            Action::PictureCacheMb(self.prefs.picture_cache_mb.unwrap_or(64).clamp(16, 512)),
             Action::HideNameplates(!self.prefs.nameplates.unwrap_or(true)),
         ]
     }

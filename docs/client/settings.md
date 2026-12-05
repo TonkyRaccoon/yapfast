@@ -93,8 +93,10 @@ recording. Each change is kept at once in
   previews are off." where a card was the whole message), long messages
   folding, boost gems in the member list, sharing that this account types
   (off, the core's typing commands go nowhere), mentioning those replied
-  to, tracking taken out of links, and randomizing uploaded file names
-  before attaching (`randomize_filenames`).
+  to, tracking taken out of links, randomizing uploaded file names before
+  attaching (`randomize_filenames`), stripping image EXIF/XMP/text
+  metadata (`strip_metadata`, on by default), and compressing oversized
+  static images to fit the conversation's upload limit (`compress_images`).
 - Accessibility (`pages/accessibility.rs`), laid out as Discord's page
   with the parts Yapfast has: a preview of two messages at the text size,
   then Text Readability's text size in chat, a slider that stops only at
@@ -142,7 +144,10 @@ recording. Each change is kept at once in
   there's no tray, and the renderer's switch: while it differs from the
   renderer drawing, when it takes effect and Restart Yapfast. Enhanced
   live preview quality lifts the local preview's 720p and 30 fps caps for the
-  next stream, up to its own size and frame rate. Its Network section, for
+  next stream, up to its own size and frame rate. Its Disk Cache section sets
+  the Discord picture cache limit per bucket (`picture_cache_mb`, 16–512 MB,
+  64 MB by default, with avatars kept apart from stickers and effects) and
+  offers Clear cache. Its Network section, for
   places where Discord is blocked, says first that it's off Discord's own path:
   sending packets before joining a call, as Discord Drover does (the packets
   in hex, a packet of the person's own, and the wait, applying from the next

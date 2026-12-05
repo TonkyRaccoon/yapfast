@@ -150,6 +150,7 @@ pub fn command(
         | Command::Delete { room, .. }
         | Command::Pin { room, .. }
         | Command::Retry { room, .. }
+        | Command::RetryPreview { room, .. }
         | Command::Cancel { room, .. }
         | Command::SaveAttachment { room, .. }
         | Command::CopyAttachment { room, .. }
@@ -339,6 +340,10 @@ pub fn command(
         Command::Pin { item, pinned, .. } => channel.pin(discord, done, &item, pinned),
         Command::Retry { item, .. } => {
             channel.retry(discord, done, &item);
+            publish(channel, discord, done, events);
+        }
+        Command::RetryPreview { item, index, .. } => {
+            channel.retry_preview(discord, done, &item, index);
             publish(channel, discord, done, events);
         }
         Command::Cancel { room, item } => {

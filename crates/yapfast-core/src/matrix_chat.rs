@@ -671,6 +671,7 @@ impl Matrix {
             } => {
                 view_image(client, open, request, room, item, index, events).await;
             }
+            Command::RetryPreview { .. } => {}
             Command::SaveDraft { room, body } => {
                 if let Ok(id) = OwnedRoomId::try_from(room)
                     && let Some(room) = client.get_room(&id)
@@ -1615,14 +1616,12 @@ async fn attach(
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let source = if !file.name.is_empty() && file.name != original_name {
-        let bytes = tokio::fs::read(path)
+    let renamed = !file.name.is_empty() && file.name != original_name;
+    let source = if renamed || file.strip_metadata || file.compress_to.is_some() {
+        let (filename, bytes) = crate::upload_media::prepare_upload(file)
             .await
             .map_err(|_| "Yapfast could not read that file.")?;
-        AttachmentSource::Data {
-            bytes,
-            filename: file.name.clone(),
-        }
+        AttachmentSource::Data { bytes, filename }
     } else {
         AttachmentSource::File(path.to_owned())
     };

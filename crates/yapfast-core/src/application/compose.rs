@@ -382,6 +382,21 @@ impl Application {
         vec![]
     }
 
+    pub(super) fn rename_staged(&mut self, index: usize, name: String) -> Vec<Effect> {
+        match self.state.selected.clone() {
+            Some(id) => self.rename_staged_in(id, index, name),
+            None => vec![],
+        }
+    }
+
+    /// Renames the staged file at `index` in `room`, sanitizing the input.
+    pub(super) fn rename_staged_in(&mut self, room: String, index: usize, name: String) -> Vec<Effect> {
+        if let Some(staged) = self.state.staged.get_mut(&room) {
+            rename_staged_at(staged, index, &name);
+        }
+        vec![]
+    }
+
     /// Whether `room`'s slowmode still holds this account's next message,
     /// as Discord's client checks before sending: the message isn't sent,
     /// the draft stays, and the strip's countdown flashes.
@@ -511,13 +526,21 @@ impl Application {
             self.state.compose.remove(&id);
             return vec![];
         }
+        let strip_metadata = self.state.strip_metadata;
+        let compress_to = self.state.compress_images.then(|| {
+            self.state
+                .rooms
+                .iter()
+                .find(|room| room.id == id)
+                .map_or(0, |room| room.upload_limit)
+        });
         let files: Vec<chat::OutgoingFile> = self
             .state
             .staged
             .get(&id)
             .into_iter()
             .flatten()
-            .map(chat::OutgoingFile::from_staged)
+            .map(|file| chat::OutgoingFile::from_staged_with(file, strip_metadata, compress_to))
             .collect();
         if !files.is_empty()
             && !self
@@ -614,8 +637,9 @@ impl Application {
             return;
         };
         let randomize = self.state.randomize_filenames;
+        let compress = self.state.compress_images;
         let staged = self.state.staged.entry(id).or_default();
-        self.state.notice = stage_files(staged, paths, limit, randomize);
+        self.state.notice = stage_files(staged, paths, limit, randomize, compress);
     }
 
     /// Leave reply mode.
@@ -636,6 +660,7 @@ pub(super) fn stage_files(
     paths: Vec<PathBuf>,
     limit: u64,
     randomize_names: bool,
+    compress_images: bool,
 ) -> Option<String> {
     let mut problem = None;
     for path in paths {
@@ -646,7 +671,7 @@ pub(super) fn stage_files(
             ));
             break;
         }
-        match chat::Staged::read(path, limit) {
+        match chat::Staged::read_for(path, limit, compress_images) {
             Ok(mut file) => {
                 if randomize_names {
                     file.randomize_name();
@@ -662,6 +687,12 @@ pub(super) fn stage_files(
 pub(super) fn randomize_staged_at(staged: &mut [chat::Staged], index: usize) {
     if let Some(file) = staged.get_mut(index) {
         file.randomize_name();
+    }
+}
+
+pub(super) fn rename_staged_at(staged: &mut [chat::Staged], index: usize, name: &str) {
+    if let Some(file) = staged.get_mut(index) {
+        file.rename(name);
     }
 }
 

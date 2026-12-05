@@ -137,6 +137,10 @@ pub enum Event {
     /// Edit Profile on one's own: the card or full profile goes and the
     /// editor opens.
     EditProfile,
+    /// Retry loading a failed Discord profile and its failed pictures.
+    Retry(String),
+    /// Retry loading a failed picture URL directly.
+    RetryPicture(String),
     Editor(editor::Event),
 }
 
@@ -441,6 +445,13 @@ impl Profiles {
                 cx.dispatch(Action::CloseProfile);
                 self.card = None;
                 cx.dispatch(Action::EditProfile);
+            }
+            Event::Retry(user) => {
+                cx.dispatch(Action::RetryProfile(user));
+                cx.request(Request::Ask);
+            }
+            Event::RetryPicture(url) => {
+                cx.dispatch(Action::RetryPicture(url));
             }
             Event::TogglePanel => {
                 let shown = !cx.state().profile_panel;

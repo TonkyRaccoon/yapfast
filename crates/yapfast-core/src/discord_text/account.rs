@@ -173,6 +173,14 @@ pub(super) fn command(
         }
         return None;
     }
+    if let Command::Discord(DiscordCommand::PictureCacheMb(mb)) = command {
+        yapfast_discord::cache::set_picture_cache_mb(mb);
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::ClearPictureCache) = command {
+        yapfast_discord::cache::clear_picture_cache();
+        return None;
+    }
     if let Command::Discord(DiscordCommand::ActivityFeed) = command {
         match discord {
             Ok(discord) => {
@@ -889,19 +897,10 @@ pub(super) fn command(
                     let result = async {
                         let mut read = Vec::with_capacity(files.len());
                         for file in files {
-                            let name = if file.name.is_empty() {
-                                file.path
-                                    .file_name()
-                                    .map(|name| name.to_string_lossy().into_owned())
-                                    .unwrap_or_default()
-                            } else {
-                                file.name
-                            };
-                            let data = tokio::fs::read(&file.path)
-                                .await
-                                .map_err(|_| format!("Yapfast could not read {name}."))?;
+                            let spoiler = file.spoiler;
+                            let (name, data) = crate::upload_media::prepare_upload(&file).await?;
                             read.push((
-                                super::open_channel::upload_name(&name, file.spoiler),
+                                super::open_channel::upload_name(&name, spoiler),
                                 data,
                             ));
                         }

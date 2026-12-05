@@ -50,7 +50,7 @@ pub const ITALIC: Font = Font {
 };
 
 /// The family name of the Twemoji font `crates/yapfast-iced/build.rs` makes.
-pub const TWEMOJI: &str = "Yap Energy Twemoji";
+pub const TWEMOJI: &str = "Yapfast Twemoji";
 
 const DM_SANS: &[u8] = include_bytes!("../../../assets/fonts/dm-sans/DMSans[opsz,wght].ttf");
 /// Its italic, for Markdown's emphasis.

@@ -37,6 +37,12 @@ impl PreviewCache {
         self.bytes += bytes;
         self.pictures.push_back((url, picture));
     }
+
+    pub(super) fn remove(&mut self, url: &str) {
+        if let Some(index) = self.pictures.iter().position(|(key, _)| key == url) {
+            self.bytes -= self.pictures.remove(index).unwrap().1.rgba.len();
+        }
+    }
 }
 
 /// The open channel and those open lately, kept so going back to one shows

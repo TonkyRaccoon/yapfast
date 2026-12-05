@@ -708,6 +708,7 @@ impl Application {
         if self.state.preview || !self.state.discord_online {
             return vec![];
         }
+        let cosmetics = self.state.cosmetics;
         let mut urls = Vec::new();
         for view in [&mut self.state.profile, &mut self.state.panel_profile]
             .into_iter()
@@ -718,7 +719,7 @@ impl Application {
             view.loading = true;
             view.failed = false;
             view.note = None;
-            urls.extend(priority_profile_urls(&self.state, &view.profile));
+            urls.extend(priority_profile_urls_for(cosmetics, &view.profile));
         }
         for url in &urls {
             self.state.failed_pictures.remove(url);
@@ -751,7 +752,10 @@ impl Application {
 }
 
 fn priority_profile_urls(state: &AppState, profile: &Profile) -> Vec<String> {
-    let cosmetics = state.cosmetics;
+    priority_profile_urls_for(state.cosmetics, profile)
+}
+
+fn priority_profile_urls_for(cosmetics: Cosmetics, profile: &Profile) -> Vec<String> {
     let mut urls = Vec::new();
     if let Some(avatar) = profile.avatar.as_deref().filter(|url| !url.is_empty()) {
         urls.push(avatar.to_owned());

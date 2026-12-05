@@ -417,8 +417,8 @@ pub fn sanitize_upload_name(raw: &str, current: &str) -> Option<String> {
     if base.is_empty() {
         return None;
     }
-    if Path::new(base).extension().is_none()
-        && let Some(ext) = Path::new(current)
+    if std::path::Path::new(base).extension().is_none()
+        && let Some(ext) = std::path::Path::new(current)
             .extension()
             .and_then(|ext| ext.to_str())
             .filter(|ext| !ext.is_empty())
@@ -4781,6 +4781,7 @@ impl Command {
             | Command::Delete { room, .. }
             | Command::Pin { room, .. }
             | Command::Retry { room, .. }
+            | Command::RetryPreview { room, .. }
             | Command::Cancel { room, .. }
             | Command::SaveAttachment { room, .. }
             | Command::CopyAttachment { room, .. }

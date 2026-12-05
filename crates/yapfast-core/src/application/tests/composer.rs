@@ -682,7 +682,7 @@ fn randomize_filenames_renames_staged_and_manual_toggle_rotates_name() {
     });
 
     app.dispatch(Action::RandomizeFilenames(true));
-    app.dispatch(Action::Stage(vec![notes.clone()]));
+    app.dispatch(Action::Stage(vec![notes]));
     let auto = app.state.staged()[0].name.clone();
     assert_ne!(auto, "notes.txt");
     assert!(auto.ends_with(".txt"));

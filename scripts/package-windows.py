@@ -153,7 +153,7 @@ def compile_installer(package, version, flavour, output, iscc=None):
     )
     if iscc is None:
         subprocess.run(["wineserver", "-w"], env=environment, check=True, timeout=120)
-    return output / f"Yapfast-{version}{FLAVOURS[flavour]['suffix']}-windows-x64-setup.exe"
+    return output / f"Yap-Energy-{version}{FLAVOURS[flavour]['suffix']}-windows-x64-setup.exe"
 
 
 def package_installer_from_zip(archive_path, output, flavour):
@@ -165,7 +165,7 @@ def package_installer_from_zip(archive_path, output, flavour):
         payload = temporary / archive_path.stem
         build = json.loads((payload / "BUILD.json").read_text(encoding="utf-8"))
         version = build["version"]
-        expected = f"Yapfast-{version}{FLAVOURS[flavour]['suffix']}-windows-x64.zip"
+        expected = f"Yap-Energy-{version}{FLAVOURS[flavour]['suffix']}-windows-x64.zip"
         if build["target"] != WINDOWS_TARGETS["x64"] or archive_path.name != expected:
             raise SystemExit("Expected the x64 portable ZIP for this version and flavour")
         executable = payload / "yapfast.exe"
@@ -283,7 +283,7 @@ def main():
         package["version"] for package in metadata["packages"] if package["name"] == "yapfast"
     )
     output.mkdir(parents=True, exist_ok=True)
-    base = f"Yapfast-{version}{flavour['suffix']}"
+    base = f"Yap-Energy-{version}{flavour['suffix']}"
     archive_path = output / f"{base}-windows-{arch}.zip"
     source_path = output / f"{base}-source.zip"
     with tempfile.TemporaryDirectory(prefix="yapfast-windows-package-") as temporary:
@@ -297,10 +297,10 @@ def main():
         # The source snapshot goes beside the packages, on the release page,
         # rather than into every install; SOURCE.txt says where.
         source_url = (
-            f"https://github.com/yapfast/yapfast/releases/tag/v{version}{flavour['suffix']}"
+            f"https://github.com/TonkyRaccoon/yapfast/releases/tag/v{version}{flavour['suffix']}"
         )
         (package / "SOURCE.txt").write_text(
-            f"The source code of this build of Yapfast {version}"
+            f"The source code of this build of Yap Energy {version}"
             + (
                 ", with the exact source of\nthe libraries it includes under the AGPL,"
                 if rtc
@@ -308,16 +308,16 @@ def main():
             )
             + " is published with it:\n\n"
             f"  {source_url}\n  {source_path.name}, SHA-256 in BUILD.json\n\n"
-            "and in the repository, https://github.com/yapfast/yapfast. The licenses folder\n"
-            "holds every dependency's own license and notices.\n",
+            "and in the repository, https://github.com/TonkyRaccoon/yapfast (based on yapfast/yapfast).\n"
+            "The licenses folder holds every dependency's own license and notices.\n",
             encoding="utf-8",
             newline="\r\n",
         )
         if args.flavour == "discord":
             first_steps = (
-                "3. Link your Discord account: Yapfast shows a QR code, which Discord on\n"
+                "3. Link your Discord account: Yap Energy shows a QR code, which Discord on\n"
                 "   your phone scans (Settings, Scan QR Code). Discord doesn't allow apps\n"
-                "   like Yapfast on personal accounts; linking puts your account at some\n"
+                "   like Yap Energy on personal accounts; linking puts your account at some\n"
                 "   risk of being suspended.\n"
                 "4. Open a channel, or a voice channel to talk.\n\n"
                 "No account or saved session is included.\n"
@@ -333,18 +333,18 @@ def main():
             secrets = "password or recovery key"
         edition = f" ({flavour['edition']})" if flavour["edition"] else ""
         renderer_note = (
-            "Yapfast draws on the processor unless Settings > Advanced > Render with\n"
-            "the GPU is on. If the GPU cannot start, Yapfast restarts on the processor\n"
+            "Yap Energy draws on the processor unless Settings > Advanced > Render with\n"
+            "the GPU is on. If the GPU cannot start, Yap Energy restarts on the processor\n"
             "and turns the setting off. run-yapfast.cmd --renderer software or\n"
             "--renderer gpu picks one for one start.\n\n"
         )
         (package / "README.txt").write_text(
-            f"Yapfast{edition} for Windows 10/11 ({arch})\n\n"
+            f"Yap Energy{edition} for Windows 10/11 ({arch})\n\n"
             "1. Extract the entire ZIP to a folder.\n"
             "2. Double-click yapfast.exe.\n"
             + first_steps
             + "No Rust, Visual Studio, or separate app installation is required.\n"
-            "Yapfast writes diagnostics to yapfast.log in its data folder,\n"
+            "Yap Energy writes diagnostics to yapfast.log in its data folder,\n"
             "%LOCALAPPDATA%\\Yapfast\\Yapfast\\data, or to the console run-yapfast.cmd opens.\n"
             "Windows stores session secrets in Credential Manager and app data\n"
             "under your Windows user profile. Keep the first verified session.\n\n"
@@ -352,16 +352,16 @@ def main():
             "Use headphones for the first two-machine audio test.\n"
             "If anything fails, record the error text, Windows version, GPU and\n"
             f"audio device model. Never send your {secrets} in logs.\n\n"
-            "If Yapfast closes immediately, run run-yapfast.cmd to keep its error visible.\n\n"
+            "If Yap Energy closes immediately, run run-yapfast.cmd to keep its error visible.\n\n"
             + renderer_note
-            + "Yapfast is free software under the GNU General Public License, version 3\n"
-            "or later, in LICENSE.txt. Dependency notices and original licenses are\n"
+            + "Yap Energy (built on Yapfast) is free software under the GNU General Public License,\n"
+            "version 3 or later, in LICENSE.txt. Dependency notices and original licenses are\n"
             "included; SOURCE.txt says where this build's source code is published.\n",
             encoding="utf-8",
         )
         (package / "run-yapfast.cmd").write_text(
             '@echo off\ncd /d "%~dp0"\nyapfast.exe %*\n'
-            "if errorlevel 1 (\n  echo Yapfast exited with an error.\n  pause\n)\n",
+            "if errorlevel 1 (\n  echo Yap Energy exited with an error.\n  pause\n)\n",
             encoding="utf-8",
             newline="\r\n",
         )

@@ -1,23 +1,22 @@
 <p align="center">
-  <img src="assets/icons/app/icon.svg" width="96" height="96" alt="">
+  <img src="assets/icons/app/icon.png" width="96" height="96" alt="Yap Energy logo">
 </p>
 
-<h1 align="center">Yapfast</h1>
+<h1 align="center">Yap Energy</h1>
 
 <p align="center">
   <a href="https://github.com/TonkyRaccoon/yapfast/releases/latest"><img src="https://img.shields.io/github/v/release/TonkyRaccoon/yapfast?include_prereleases&label=release&color=f0b232" alt="Latest release"></a>
   <a href="#get-started"><img src="https://img.shields.io/badge/Windows%20%7C%20Linux-0078D4" alt="Windows and Linux"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/TonkyRaccoon/yapfast?color=blue" alt="License: GPL 3.0"></a>
-  <a href="https://github.com/yapfast/yapfast"><img src="https://img.shields.io/badge/upstream-yapfast%2Fyapfast-5865F2" alt="Upstream: yapfast/yapfast"></a>
 </p>
 
 <p align="center">
-  <b>A Discord client without the web browser — enhanced fork of <a href="https://github.com/yapfast/yapfast">yapfast/yapfast</a>.</b><br>
-  About 30 MB of RAM idle, where Discord's app takes 720 MB (<a href="#measured-against-discord">measured as Vesktop</a>).
+  <b>A lightweight native Discord client without the web browser.</b><br>
+  About 30 MB of RAM idle, where Discord's Electron app takes ~720 MB (<a href="#measured-against-discord">measured as Vesktop</a>).
 </p>
 
 <p align="center">
-  Native app written in Rust · Voice, video and screen sharing · Privacy-focused uploads &amp; faster profile loading
+  Native app written in Rust · Voice, video and screen sharing · Privacy-first uploads, fast profile loading &amp; full server folders
 </p>
 
 <p align="center">
@@ -25,39 +24,34 @@
   &nbsp;·&nbsp;
   <a href="#linux"><b>Download for Linux (AppImage / Arch)</b></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/TonkyRaccoon/yapfast/releases"><b>Releases</b></a>
+  <a href="https://github.com/TonkyRaccoon/yapfast/releases"><b>All Releases</b></a>
 </p>
 
 <p align="center">
-  <img src="assets/images/yapfast.png" alt="Yapfast showing a group DM, with the server list on the left, the conversation in the middle and its members on the right"><br>
-  <sub>A test account on a fake Discord server. Nobody in there said any of this, or endorses Yapfast (sadly).</sub>
+  <img src="assets/images/yapfast.png" alt="Application interface showing a group DM, with the server list on the left, the conversation in the middle and its members on the right"><br>
+  <sub>Local preview view using synthetic sample conversations.</sub>
 </p>
 
-## Why?
+## Why Yap Energy?
 
-Discord's desktop app is a whole ass Chromium running Discord's website, and it
-sits at about 720 MB of RAM doing nothing (insane, I know right?!?). That
-annoyed me enough to write my own in Rust.
+Discord's official desktop client bundles Chromium to render Discord's web app,
+consuming ~720 MB of RAM while idle. **Yap Energy** talks directly to Discord's API
+and renders its own native interface with [iced](https://iced.rs), keeping idle
+memory around ~30 MB and opening in fractions of a second from its saved local snapshot.
 
-Yapfast does the same job (doing nothing) in about 30 MB. There's no browser
-engine anywhere in it or near it: it talks to Discord's API itself and draws its
-own window with [iced](https://iced.rs), like a game would. Your
-servers, DMs, friends, voice and GIFs are all there, and if you know Discord,
-you already know where everything is.
-
-It opens fast af, too. I timed both, from clicking the icon to reading my
-messages: Discord took 8 seconds on my Windows PC, Yapfast took 0.22 seconds,
-because it shows the messages it saved last time and catches up while you read.
+Built in Rust on top of the open-source [yapfast](https://github.com/yapfast/yapfast) core,
+Yap Energy adds privacy-oriented file handling, smarter profile & avatar loading,
+split disk caching, and complete server folder creation and management.
 
 ## Measured against Discord
 
 <table>
-  <tr><th></th><th>Vesktop memory</th><th>Yapfast memory</th><th>Vesktop CPU</th><th>Yapfast CPU</th></tr>
+  <tr><th></th><th>Vesktop memory</th><th>Yap Energy memory</th><th>Vesktop CPU</th><th>Yap Energy CPU</th></tr>
   <tr><td>Idle</td><td>724 MB</td><td>30 MB (−96%)</td><td>0.11%</td><td>0.015% (−86%)</td></tr>
   <tr><td>Image-heavy channel</td><td>706 MB</td><td>41 MB (−94%)</td><td>0.17%</td><td>0.008% (−95%)</td></tr>
   <tr><td>In a call</td><td>888 MB</td><td>44 MB (−95%)</td><td>0.46%</td><td>0.33% (−28%)</td></tr>
   <tr><td>Sharing your screen¹</td><td>1,013 MB</td><td>113 MB (−89%)</td><td>2.15%</td><td>1.1% (−48%)</td></tr>
-  <tr><th></th><th colspan="2">Discord</th><th colspan="2">Yapfast</th></tr>
+  <tr><th></th><th colspan="2">Discord</th><th colspan="2">Yap Energy</th></tr>
   <tr><td>Opening the app²</td><td colspan="2" align="center">8 s</td><td colspan="2" align="center">0.22 s (36× faster)</td></tr>
 </table>
 
@@ -66,296 +60,162 @@ because it shows the messages it saved last time and catches up while you read.
 
 <br>
 
-Vesktop is basically Discord's own app: the same Discord web app, in the same
-Electron, with Vencord on top. So its numbers stand in for Discord's. CPU counts
-the whole processor as 100%.
+Vesktop runs the official Discord web app inside Electron with Vencord on top, so
+its numbers represent Discord's browser-based footprint. CPU counts the entire processor as 100%.
 
-¹ Sharing a 1920×1080 monitor at 30 frames a second, while in the call.
-Yapfast encodes on the graphics card when it has an encoder, here an NVIDIA
-RTX 3090 sending H264. Encoding on the processor with x264 instead, it takes
-2.5%, a little more than Vesktop.
+¹ Sharing a 1920×1080 monitor at 30 FPS while in a voice call using hardware H264 encoding (NVIDIA RTX 3090). Software x264 encoding uses ~2.5% CPU.
 
-² From clicking the icon to reading your messages, against Discord's own app
-rather than Vesktop, timed on my Windows PC. Yapfast shows the messages it saved
-last time and catches up while you read.
-
-Memory and CPU measured on 25 October 2026, and screen sharing on 27 October,
-all on the same PC. The machine, what "memory" counts and how each scenario ran
-are in [the measurements](docs/measurements/README.md). Your numbers will depend
-on how many servers and DMs you have.
+² Time from launch to readable messages on Windows, rendering saved cached history immediately while syncing live events in the background.
 
 </details>
 
 ## Features
 
+### Yap Energy Privacy & Performance Upgrades
+
+- **Faster, resilient avatars and profiles**:
+  - Prioritized profile loading queues and non-blocking background avatar/banner prefetching so visible conversation lists and member panels populate quickly.
+  - Expanded in-memory CDN picture cache and 128-profile LRU, plus automatic retries on transient HTTP failures.
+  - One-click **Retry** controls in profile headers, popouts, avatars, and failed attachment previews (**Retry preview**).
+- **Privacy-focused file uploads & image prep** (**Settings → Messages**):
+  - **Randomize uploaded file names**: automatically replaces file names with random 12-character hex IDs while keeping the original extension, plus inline **Rename** and **Randomize filename** buttons on every staged attachment tile.
+  - **Strip EXIF and metadata from uploaded images** (enabled by default): losslessly strips EXIF, XMP, IPTC, and embedded text metadata from PNG, JPEG, and WebP images before uploading.
+  - **Compress oversized images before uploading**: automatically resizes and re-encodes static PNG, JPEG, and WebP images that exceed the room's upload size limit.
+- **Split, configurable disk cache** (**Settings → Advanced → DISK CACHE**):
+  - Separates avatars and profile icons (`discord-pictures/`) from heavy stickers and profile effects (`discord-cosmetics/`) so cosmetics never evict profile pictures.
+  - Configurable **Picture cache size limit** (16–512 MB) and one-click **Clear cache**.
+- **Complete server folder management**:
+  - Create folders via drag-and-drop or **Create folder** in any server's right-click menu.
+  - Reorganize servers via drag-and-drop, **Move to folder**, or **Remove from folder**.
+  - Rename folders and pick from 18 color swatches (while preserving custom hex colors) in **Folder settings**, or unpack everything anytime with **Dissolve folder**.
+
 ### Favorites
 
 Discord's saved Favorites appear behind the star in the server rail, with their
 categories and order. Right-click a channel, DM or group DM to add or remove it;
-the change syncs to the same Discord account list. See [Favorites](docs/discord/favorites.md).
+changes sync with your Discord account. See [Favorites](docs/discord/favorites.md).
 
 ### The GIF picker
 
-My favorite part :p Your favorites live on disk as 40 KB clips, so they're
-there the moment it opens, and you're done sitting there cringing while the
-GOATed GIF loads.
+Favorites are stored locally as lightweight clips, so the picker opens immediately
+without waiting on external network fetches.
 
-<img src="assets/images/features/gif-picker.webp" alt="The GIF picker opening on its favorites over #general, and one of them sent to the channel.">
+<img src="assets/images/features/gif-picker.webp" alt="The GIF picker opening on favorites over #general, and sending one to the channel.">
 
 ### Voice, cameras and Go Live
 
-Voice channels and DM calls, with mute, deafen, a volume for each person,
-noise suppression, echo removal, and a voice gate you can tune, or
-push-to-talk on any key or combination, held in any app. Keybinds mute,
-deafen or push to mute from any app too ([keybinds](docs/keybinds.md)). Go
-Live, watch other people's streams, as many at once as you like, turn on
-your camera and play the soundboard. The call stays up while you read other
-channels, busy voice channels say how long their call has gone on, and
-pointing at a Discord voice channel shows who is in it, who is live and
-whose camera is on.
+Voice channels and DM calls with mute, deafen, per-user volume, noise suppression
+(RNNoise + DeepFilterNet), echo removal, adjustable voice gates, and global push-to-talk /
+mute keybinds ([keybinds](docs/keybinds.md)). Go Live screen sharing (hardware or software
+encoding), multi-stream watching, cameras, and soundboard playback all run natively while you
+browse other channels.
 
-The noise suppression could be better, though. Know an open source one that
-does a better job? PLEASE tell me.
-
-<img src="assets/images/features/voice.webp" alt="A voice channel of seven people, two with their cameras on. One person's stream opens large, then the grid comes back.">
+<img src="assets/images/features/voice.webp" alt="A voice channel grid with cameras and focused stream.">
 
 ### Forums and polls
 
-Browse a forum's posts as cards, with their tags, first message, top reaction
-and thumbnail, search them, post in them, and read one beside the forum. Vote
-in polls, watch the votes come in, make your own and end them early.
+Browse forum posts as cards with tags, previews, top reactions and search, read posts
+side-by-side, and create or vote in polls with live results.
 
-<img src="assets/images/features/forum.webp" alt="A help forum's posts as cards; one opens beside the list with its replies, then closes.">
+<img src="assets/images/features/forum.webp" alt="Forum posts displayed as cards alongside an open thread.">
 
 <p align="center">
-  <img src="assets/images/features/poll.webp" width="640" alt="A movie night poll: an answer is picked and voted for, and the results fill in.">
+  <img src="assets/images/features/poll.webp" width="640" alt="Interactive poll card with live votes.">
 </p>
 
 ### Themes
 
-Twenty-one of them, Catppuccin, Solarized and Tokyo Night among them, and
-Bonfire, which is Discord's own colors. **Settings → Themes** installs more
-from the [themes catalog](https://github.com/yapfast/themes) or a GitHub link,
-or make your own in the theme creator and watch the window change as you type
-each color.
+Twenty-one built-in themes (including Catppuccin, Solarized, Tokyo Night, and Bonfire),
+installable theme packs, and a live theme creator previewing colors as you edit.
 
-<img src="assets/images/features/themes.webp" alt="The same channel in ten of the built-in themes, one after another.">
+<img src="assets/images/features/themes.webp" alt="Channel rendered across ten built-in themes.">
 
-### Games on your profile
+### Games & Rich Presence
 
-The game you play, found among your running programs on Linux, Windows and
-macOS, Steam's and Wine's included, and on Linux and Windows the Rich Presence
-games send, with details, elapsed time, images and buttons.
-
-**Settings → Game activity** turns sharing on and off as Discord's own setting
-does, names games Yapfast doesn't know, and lists programs it never shows as a
-game. See
-[game detection](docs/discord/people.md#game-detection) and
-[Rich Presence](docs/discord/people.md#rich-presence).
-
-What your linked Spotify account plays shows as "Listening to Spotify" with only
-Yapfast open, from any player, as Discord's own "Display Spotify as your status"
-setting says. See [Spotify](docs/discord/people.md#listening-to-spotify).
+Automatic game detection across native, Steam, and Wine processes plus Rich Presence
+cards and Spotify listening status via your linked account (**Settings → Game activity**).
 
 <p align="center">
-  <img src="assets/images/features/playing.webp" width="260" alt="A profile card saying Playing Deadlock, with the game's icon.">
+  <img src="assets/images/features/playing.webp" width="260" alt="Profile card displaying active game Rich Presence.">
 </p>
 
 ### Running a server
 
-Server Settings with roles, emoji, stickers, bans, the audit log and the rest of
-the pages your roles let you use, and channel settings with their permissions.
-Make and edit channels and categories, invite people, hand out roles, change
-nicknames, time out, kick and ban. In voice, server mute, deafen and move people
-to another channel, from their menu or by dragging them there. Edit your server
-profile, and leave. Join a server by invite, from the + under your servers or a
-link in chat: the invite opens in Discord in your browser for now, and Yapfast
-takes over once you're in, with the server's onboarding and rules. Open a scheduled event from its link to mark yourself
-interested. Group servers into **server folders** by dragging them onto each other or choosing **Create folder** from a server's menu, move servers between folders with **Move to folder** or **Remove from folder**, customize names and colors in **Folder settings** (18 color swatches or your own hex color), and unpack them any time with **Dissolve folder**.
+Server Settings (roles, emoji, stickers, bans, audit log, etc.), channel permission overrides,
+channel & category creation, invites, moderation (timeout, kick, ban, voice move/mute/deafen),
+per-server profile editing, scheduled events, and full server folder controls.
 
 <p align="center">
-  <img src="assets/images/features/server-settings.webp" width="640" alt="Server Settings on a role's Display page: its name, a gold color picked, and its icon.">
+  <img src="assets/images/features/server-settings.webp" width="640" alt="Server Settings role editor.">
 </p>
 
 ### Everything else
 
-- **Servers, channels, DMs and group DMs**, all live, with member lists. Pin,
-  mute or close a DM from its menu, leave a group DM, and accept or ignore
-  message requests.
-- **Messages** you can send, reply to, edit, react to, pin, forward, mark
-  unread, copy a link to and attach files to, with Markdown, embeds, custom
-  emoji, stickers and spoilers. Voice messages play, with their speed and
-  volume. Bots' buttons, dropdown menus and forms work too, radio buttons,
-  checkboxes and file uploads included, and so do apps' slash commands: type
-  `/`, pick one and fill in its options, files and autocomplete included; an
-  app's answer says who used which command. Apps' message and user commands
-  are under Apps in a message's or a person's menu. Discord's own links to servers, channels, messages and profiles open in
-  Yapfast, including one handed to it by the desktop.
-- **Threads**: start one from a message, browse a channel's threads, join or
-  leave one, and read it beside its channel.
-- **Search** a whole server with Discord's filters, and browse a channel's pins.
-- **Profiles** as Discord draws them: badges, server tags, avatar decorations,
-  nameplates, name styles, profile effects and frames, what others are doing
-  with their Rich Presence buttons, and the full profile's Board, Wishlist and
-  recent activity. Edit Profile changes your own theme, name style and server
-  tag.
-- **Friends**: requests, adding by username, nicknames, notes, profile cards,
-  your status and custom status (custom emoji included). Block and ignore
-  people from their menu, block and unblock them from their profile, hide what
-  blocked people write, and unblock them from a list in Settings. Active Now
-  sits beside the friends list.
-- **Several accounts**: link as many as you like, and switch between them from your
-  account card or manage them in a dialog, as Discord's own apps do.
-- **Notifications** that follow your Discord settings, muting for channels,
-  categories, folders and servers, and unread markers. The inbox lists unread channels
-  and your recent mentions, filtered by ping, jumping to their messages.
-- **Soft sounds** for joining, leaving, muting and messages, in six sets.
+- **Servers, folders, channels, DMs & group DMs**, with live member lists, pinning, muting, and message requests.
+- **Messages** with Markdown, replies, editing, reactions, pins, forwarding, spoilers, Markdown embeds, custom emoji, stickers, voice message playback, slash commands (`/`) with autocomplete, and bot buttons/modals/dropdowns.
+- **Threads**, **Server Search** with Discord filters, **Channel Pins**, and **Unreads / Mentions Inbox**.
+- **Rich Profiles**: badges, server tags, avatar decorations, nameplates, name styles, effects, frames, boards, and wishlists.
+- **Friends & Blocking**: friend requests, nicknames, notes, Active Now, blocking/ignoring, and unblocking from Settings.
+- **Multiple accounts**: link and switch between multiple accounts natively.
+- **Soft UI sounds** across six selectable sound sets.
 
-### Enhancements in this fork
-
-- **Faster, resilient avatars and profiles**:
-  - Prioritized profile loading queues and non-blocking background avatar/banner prefetching so visible conversation lists and members appear promptly.
-  - Expanded in-memory CDN picture cache and 128-profile LRU, plus automatic retries on transient HTTP failures.
-  - One-click **Retry** buttons directly in profile headers, popouts, avatars, and failed image previews (**Retry preview**) instead of getting stuck with blank media.
-- **Privacy-focused file uploads & image prep** (**Settings → Messages**):
-  - **Randomize uploaded file names**: automatically replaces file names with a random hex ID while keeping the extension — plus inline **Rename** and **Randomize filename** buttons on every staged attachment tile.
-  - **Strip EXIF and metadata from uploaded images** (enabled by default): losslessly removes EXIF, XMP, IPTC, and embedded comments from PNG, JPEG, and WebP images before upload.
-  - **Compress oversized images before uploading**: automatically resizes and re-encodes static PNG, JPEG, and WebP images that exceed the room's upload size limit.
-- **Split, configurable disk cache** (**Settings → Advanced → DISK CACHE**):
-  - Keeps avatars and profile icons separate from heavy stickers and profile effects so cosmetics never evict profiles from disk.
-  - Configurable **Picture cache size limit** (16–512 MB) and one-click **Clear cache**.
-- **Full server folder management**:
-  - Create folders via drag-and-drop or **Create folder** in any server's right-click menu, reorganize with **Move to folder** and **Remove from folder**, rename or recolor via **Folder settings**, and **Dissolve folder**.
-
-### Not there yet
+### Current gaps
 
 - Activities.
-- Captchas, sort of. If Discord asks for one while you link or join a server,
-  Yapfast opens it in your browser, but I haven't hit one against real
-  Discord yet, so who knows..
-
-Use Discord in a browser for these until then; it has all of it, and you have a
-browser open anyway. [The Discord plan](docs/discord/README.md) has the rest, in the
-order I'm working on it.
-
-It's a beta, and there are still rough edges; when you hit one in this fork,
-[open an issue](https://github.com/TonkyRaccoon/yapfast/issues), or check
-[upstream Yapfast](https://github.com/yapfast/yapfast).
-
-### Not for you?
-
-- [Vesktop](https://vesktop.dev) if you want plugins. Yapfast has none yet
-  (they're coming, dw), and Vesktop ships with Vencord's.
-- [Ripcord](https://cancel.fm/ripcord/) if you want something even plainer.
-  It's native too, but closed source, and it does Slack on the side.
+- In-app Discord captchas (opened in your browser when challenged).
 
 ## Will Discord ban me?
 
 > [!WARNING]
-> Probably not, but I can't promise it. Third-party clients, Yapfast included,
-> are against Discord's Terms of Service. In practice Discord rarely bans anyone
-> for using one; the accounts that get banned are almost always spamming or
-> running automation. Yapfast only does what you click, and keeps to the same
-> limits Discord's own app does.
->
-> If losing your account would be a disaster, don't use any third-party client,
-> this one or another. And don't post screenshots of it in a server whose
-> moderators might ban you for it. Yapfast tells you all this again before it
-> shows the sign-in code.
+> Third-party clients are against Discord's Terms of Service. While accounts are
+> typically actioned for spam or automation rather than passive client usage, using
+> any unofficial client carries inherent risk.
 
-## Where your messages go
+## Where your data goes
 
-Straight from your PC to Discord, or to your Matrix server. I don't run a
-Yapfast server, so nothing in between could keep a copy (I'd have to pay for
-servers just to snoop on your DMs, and no thanks :D).
-
-- You link your account by scanning a QR code with Discord's phone app, so
-  Yapfast never sees your password.
-- The login token stays in your system's credential store, and only ever goes
-  to Discord. Unlinking deletes it, and signs out the session the QR code
-  made. A pasted token's session stays, as it's the app you copied it from.
-- It sends no analytics or crash reports. It looks for updates only if you
-  turn on **Check for updates** in **Settings → About**, with one request to
-  GitHub that says nothing about you.
-- Pictures and GIFs load from wherever they're hosted, such as Discord or
-  Tenor.
-
-Don't want to take my word for it? Fair, the code's all right here.
+- Your credentials remain in your OS keyring and local user data directory; **Yap Energy**
+  never phones home or collects telemetry.
+- Media and GIFs load directly from their hosts (Discord CDN / Tenor).
+- Automatic update checks, when enabled in **Settings → About**, query the GitHub
+  Releases API for [`TonkyRaccoon/yapfast`](https://github.com/TonkyRaccoon/yapfast/releases).
 
 ## Get started
 
 ### Windows 10 and 11
 
-1. Download `Yapfast-…-windows-x64-setup.exe` from the
-   [latest release](https://github.com/TonkyRaccoon/yapfast/releases/latest).
-2. Run it. It installs just for you, with no administrator prompt. The
-   installer isn't signed yet, so SmartScreen may get nervous: choose **More
-   info**, then **Run anyway**.
-3. Yapfast shows a QR code. On your phone, open Discord, go to **Settings →
-   Scan QR Code**, and point the camera at it.
+Download from the [latest release](https://github.com/TonkyRaccoon/yapfast/releases/latest):
 
-Rather skip the installer? The release has a portable ZIP too (`Yapfast-…-windows-x64.zip`): extract it and
-double-click `yapfast.exe`.
+1. **Installer (`.exe`)**: run `Yap-Energy-…-windows-x64-setup.exe` (installs per user with no UAC prompt; click **More info → Run anyway** if SmartScreen prompts for an unsigned binary).
+2. **Portable (`.exe` / `.zip`)**: download `Yap-Energy-…-windows-x64.exe` directly or extract `Yap-Energy-…-windows-x64.zip` and launch `yapfast.exe`.
+3. Scan the QR code from Discord mobile (**Settings → Scan QR Code**) to sign in.
 
-Yapfast starts with Windows and waits in the tray, so messages and calls still
-reach you. Untick that in the installer, or turn it off later in **Settings →
-Advanced**.
+Start-with-Windows and tray behavior can be toggled in the installer or **Settings → Advanced**.
 
 ### Linux
 
-It runs great on both X11 and Wayland, screen sharing too (Hyprland here).
-Every release has Linux packages on the
-[latest release](https://github.com/TonkyRaccoon/yapfast/releases/latest):
+Download from the [latest release](https://github.com/TonkyRaccoon/yapfast/releases/latest) (X11 and Wayland supported):
 
-- **AppImage**, `Yapfast-…-x86_64.AppImage`, for any distro with glibc 2.39
-  or newer, like Ubuntu 24.04, Fedora 40 or Debian 13. Make it executable
-  (`chmod +x`, or "Allow executing" in its properties) and run it. It adds
-  itself to your app menu, and uses your own graphics driver, Mesa or NVIDIA.
-- **Arch package**, `yapfast-…-x86_64.pkg.tar.zst`. Install it with
-  `sudo pacman -U` and the file or its link. Rather build it yourself? The
-  [PKGBUILD](packaging/arch/PKGBUILD) builds the release's tag from source.
-
-Then link your account with the QR code, as on Windows.
+- **AppImage**: `Yap-Energy-…-x86_64.AppImage` (`chmod +x` and run; works on distros with glibc >= 2.39 such as Ubuntu 24.04+, Fedora 40+, Debian 13+).
+- **Arch package**: `yapfast-…-x86_64.pkg.tar.zst` (`sudo pacman -U <file>`).
 
 <details>
 <summary><b>With Nix</b></summary>
 
 <br>
 
-It's one command (pretty sure, anyway :D), and you get the same Discord-only
-app the releases ship, in your launcher:
-
 ```sh
 nix profile add github:TonkyRaccoon/yapfast#yapfast
 ```
-
-It compiles from source, so give it a few minutes. An older glibc and no Nix?
-Then [build it yourself](#build-it-yourself).
 
 </details>
 
 ### Updates
 
-Download newer builds directly from the
-[releases page](https://github.com/TonkyRaccoon/yapfast/releases) (upstream's
-signed self-updater targets `yapfast/yapfast` releases).
+Download new builds from the [releases page](https://github.com/TonkyRaccoon/yapfast/releases).
 
-### macOS
+### Automated builds
 
-Not yet, sorry :( I'd love to make one, but I don't own an Apple machine to
-test it on.
-
-<details>
-<summary><b>Automated builds</b></summary>
-
-<br>
-
-The repository includes `.github/workflows/release.yml` to build the Windows
-(`.exe` installer and portable `.zip`) and Linux (`AppImage` and Arch
-`.pkg.tar.zst`) artifacts directly via GitHub Actions, either manually via
-`workflow_dispatch` or by pushing a `v*` tag.
-
-</details>
+[`.github/workflows/release.yml`](.github/workflows/release.yml) builds both Windows (`.exe` installer, standalone `.exe`, portable `.zip`) and Linux (`AppImage`, Arch `.pkg.tar.zst`) artifacts on `workflow_dispatch` or `v*` tag pushes.
 
 ## Other questions
 
@@ -364,82 +224,34 @@ The repository includes `.github/workflows/release.yml` to build the Windows
 
 <br>
 
-Yapfast started as a [Matrix](https://matrix.org) client, and Matrix still
-works: encrypted rooms, Spaces as servers, and voice channels over MatrixRTC, in
-the same window as Discord. The release is Discord-only for now, so
-[build it yourself](#build-it-yourself) to get both.
-
-After that I'd like Telegram, Signal, WhatsApp, Instagram and Messenger in there
-too. No clue when, but hopefully at some point :p
+Matrix rooms, Spaces, E2EE, and MatrixRTC voice are supported when built from source
+with `--features matrix`; prebuilt releases target Discord-only to keep binaries lean.
 
 </details>
 
 <details>
-<summary><b>Why not Tauri?</b></summary>
+<summary><b>Why draw on the processor by default?</b></summary>
 
 <br>
 
-Tauri apps run a website too; they just borrow your system's web view instead
-of shipping their own Chromium. The browser is the exact thing I wanted gone, so
-hell no.
+Software rendering via `tiny-skia` keeps idle memory near ~30 MB while still running
+smoothly on high-refresh monitors. You can switch to GPU (`wgpu`) rendering anytime in
+**Settings → Advanced → Render with the GPU**.
 
 </details>
 
 <details>
-<summary><b>Why draw on the processor?</b></summary>
+<summary><b>Can I use Vencord plugins?</b></summary>
 
 <br>
 
-It already keeps a 180 Hz monitor fed, and it takes less memory. There's a GPU
-renderer too, behind **Render with the GPU** in Settings, if you'd rather use
-that.
-
-</details>
-
-<details>
-<summary><b>Can I use my Vencord plugins?</b></summary>
-
-<br>
-
-Nope. They need a JavaScript runtime, and Yapfast's insides look nothing like
-what they expect. Yapfast will get plugins of its own, though, and open source
-Vencord ones could be ported once it does.
-
-</details>
-
-<details>
-<summary><b>How is it different from Serein?</b></summary>
-
-<br>
-
-Serein draws with wgpu, which costs more memory before you've opened a single
-channel. Yapfast draws with iced, on the processor by default (WAY lighter) or
-the GPU if you ask. It also does Matrix (from source, for now), DeepFilterNet
-noise suppression on top of RNNoise, voice gates, and the cached GIF picker.
-It's still missing a few things, like activities.
-
-</details>
-
-<details>
-<summary><b>Did you use AI to write it?</b></summary>
-
-<br>
-
-Yep. Opus 5.5 wrote most of the code, and 6.1 Sol and 6 Astra did adversarial
-review and helped with the nastiest bugs (networking protocols mixed with VP8 is
-a bit much for a side project :D). It wasn't one prompt and done, though. I've
-used it every day for weeks, profiled it with perf, read the code, and bent the
-UX to my muscle memory, so switching over hurts as little as it can.
+No — **Yap Energy** has no browser engine or JavaScript runtime inside it.
 
 </details>
 
 ## Build it yourself
 
-On Windows, develop, build and test directly with Cargo. Install Visual
-Studio Build Tools with C++ and a Windows SDK, LLVM/Clang (including
-`clang-cl` and `libclang`) and NASM as described in the
-[native prerequisites](docs/building.md#windows), then run from the project
-folder in Developer PowerShell for VS:
+On Windows (Visual Studio C++ Build Tools, Windows SDK, LLVM/Clang, NASM in Developer PowerShell for VS):
 
 ```powershell
 cargo build --locked --profile fast
@@ -447,68 +259,27 @@ cargo run --locked --profile fast -- --preview
 cargo test --locked --profile fast --workspace
 ```
 
-On Linux, use the pinned [Nix](https://nixos.org) environment, which brings
-the right Rust, Clang and native libraries. From the project folder:
+On Linux (using Nix):
 
 ```sh
-# Try the UI without an account
+# Local UI preview without an account
 nix develop path:./nix --command cargo run --locked --profile fast -- --preview
 
-# Run it for real: Discord only, like the release
+# Discord client
 nix develop path:./nix --command cargo run --locked --profile fast
 
-# With Matrix too
+# With Matrix support
 nix develop path:./nix --command cargo run --locked --profile fast --features matrix
 
-# Windows installer and ZIP, cross-built from Linux, into target/dist
-nix develop path:./nix#windows --command scripts/build-windows
-# The ARM64 ZIP, the same way
-nix develop path:./nix#windows-arm64 --command scripts/build-windows
-
-# Format, lint and test everything
+# Full checks (format, lint, tests)
 scripts/check --fast
 ```
 
-The Windows commands use the Rust version pinned in `rust-toolchain.toml`.
-See [Contributing](CONTRIBUTING.md#build-and-test) for the complete checks
-on each system and for running against the fake Discord server.
+## License & Credits
 
-### Without Nix
+**Yap Energy** is free software licensed under the [GNU General Public License v3 or later](LICENSE).
 
-On Linux, `cargo run --locked` works without Nix too, with rustup, which
-installs Rust 1.100.1 from `rust-toolchain.toml`, and the tools and libraries
-the Arch package builds with, in `packaging/arch/PKGBUILD`. Cargo downloads
-the same libwebrtc archive the Nix shell pins.
+- Originally forked from and built upon **[yapfast](https://github.com/yapfast/yapfast)** — all credit for the native Rust architecture, Discord protocol/voice stack, and UI engine goes to its authors.
+- Powered by [iced](https://iced.rs), [Discord Userdoccers](https://docs.discord.food), [LiveKit](https://livekit.io) / WebRTC, [matrix-rust-sdk](https://github.com/matrix-org/matrix-rust-sdk), and [DeepFilterNet](https://github.com/Rikorose/DeepFilterNet).
 
-| Read this | For |
-| --- | --- |
-| [Contributing](CONTRIBUTING.md) | Planning a change, preparing a pull request, and reporting checks |
-| [Code style](docs/code-style.md) | Rust design principles and formatting tools |
-| [Development](docs/development.md) | Day-to-day work: the preview, local Matrix and LiveKit servers, voice tests |
-| [Architecture](docs/architecture.md) | How `yapfast-core` and the window fit together |
-| [Building](docs/building.md) | Toolchain, Cargo features, checks, releases |
-| [Discord](docs/discord/README.md) | What's done, what's next, and the fake server the tests use |
-| [Voice](docs/voice.md) | Calls, devices and audio processing |
-| [Windows](docs/windows-beta.md) | Packaging, the installer and Windows checks |
-| [Measurements](docs/measurements/README.md) | How memory and CPU are measured |
-
-## License
-
-Yapfast is free software under the [GNU General Public License](LICENSE),
-version 3 or later. Builds with Matrix also include MatrixRTC libraries under
-the AGPL. Every release carries its dependencies' own licenses. Take it, I
-don't even care, baka.
-
-## Thanks
-
-Yapfast speaks to Discord the way its own apps do, as documented by
-[Discord Userdoccers](https://docs.discord.food), a community effort to
-document the user side of Discord's API. Thanks to everyone who writes it <3
-
-It stands on [iced](https://iced.rs), [LiveKit](https://livekit.io) and WebRTC,
-[matrix-rust-sdk](https://github.com/matrix-org/matrix-rust-sdk) and
-[DeepFilterNet](https://github.com/Rikorose/DeepFilterNet). My patches to
-iced live in [`vendor/`](vendor), with the rest of the code.
-
-<sub>Yapfast isn't affiliated with or endorsed by Discord Inc. Discord is a
-trademark of Discord Inc.</sub>
+<sub>Not affiliated with or endorsed by Discord Inc. Discord is a trademark of Discord Inc.</sub>

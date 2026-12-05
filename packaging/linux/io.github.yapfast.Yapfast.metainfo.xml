@@ -2,27 +2,29 @@
 <!-- What software centers and AppImage catalogs show for Yapfast. -->
 <component type="desktop-application">
   <id>io.github.yapfast.Yapfast</id>
-  <name>Yapfast</name>
-  <summary>A Discord client without the web browser</summary>
+  <name>Yap Energy</name>
+  <summary>A fast native Discord client without the web browser</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-or-later</project_license>
-  <developer id="io.github.yapfast">
-    <name>wiredtenshi</name>
+  <developer id="io.github.tonkyraccoon">
+    <name>TonkyRaccoon</name>
   </developer>
   <description>
     <p>
-      Yapfast talks to Discord's API itself and draws its own window with iced,
-      so it runs in about 30 MB of RAM, where Discord's own app takes 720.
+      Yap Energy (built on Yapfast) talks to Discord's API directly and draws its
+      own native window with iced, keeping idle memory around 30 MB with fast
+      profile loading, privacy-focused file uploads, and full server folder
+      management.
     </p>
     <p>
-      Servers, DMs, threads, forums, friends, voice, screen sharing and GIFs are
-      all there, laid out the way Discord lays them out.
+      Servers, folders, DMs, threads, forums, friends, voice, screen sharing and
+      GIFs are all there, laid out cleanly.
     </p>
   </description>
   <launchable type="desktop-id">io.github.yapfast.Yapfast.desktop</launchable>
-  <url type="homepage">https://yapfast.com</url>
-  <url type="bugtracker">https://github.com/yapfast/yapfast/issues</url>
-  <url type="vcs-browser">https://github.com/yapfast/yapfast</url>
+  <url type="homepage">https://github.com/TonkyRaccoon/yapfast</url>
+  <url type="bugtracker">https://github.com/TonkyRaccoon/yapfast/issues</url>
+  <url type="vcs-browser">https://github.com/TonkyRaccoon/yapfast</url>
   <screenshots>
     <screenshot type="default">
       <image>https://raw.githubusercontent.com/yapfast/yapfast/main/assets/images/yapfast.png</image>

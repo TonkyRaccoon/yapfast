@@ -104,8 +104,8 @@ rustPlatform.buildRustPackage {
       --suffix PATH : ${lib.makeBinPath [ pkgs.fontconfig ]}
   '';
   meta = {
-    description = "Native Discord client that stays light on memory";
-    homepage = "https://github.com/yapfast/yapfast";
+    description = "Yap Energy: lightweight native Discord client (built on Yapfast)";
+    homepage = "https://github.com/TonkyRaccoon/yapfast";
     license = lib.licenses.gpl3Plus;
     mainProgram = "yapfast";
     platforms = [ "x86_64-linux" "aarch64-linux" ];

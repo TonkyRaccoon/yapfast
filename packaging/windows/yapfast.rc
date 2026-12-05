@@ -11,9 +11,9 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "Yapfast\0"
+            VALUE "FileDescription", "Yap Energy\0"
             VALUE "FileVersion", "@VERSION_STRING@\0"
-            VALUE "ProductName", "Yapfast\0"
+            VALUE "ProductName", "Yap Energy\0"
             VALUE "ProductVersion", "@VERSION_STRING@\0"
             VALUE "OriginalFilename", "yapfast.exe\0"
         END

@@ -90,12 +90,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libpulse0 libasound2t64 libxkbcommon0 libxkbcommon-x11-0 libwayland-client0 libgl1
-          "target/dist/linux/Yapfast-$VERSION-$RELEASE_ARCH.AppImage" --appimage-extract-and-run --smoke-test
+          "target/dist/linux/Yap-Energy-$VERSION-$RELEASE_ARCH.AppImage" --appimage-extract-and-run --smoke-test
       - uses: actions/upload-artifact@v7
         with:
           name: linux-x86_64
           path: |
-            target/dist/linux/Yapfast-*
+            target/dist/linux/Yap-Energy-*
             target/dist/linux/yapfast-*.pkg.tar.zst
           if-no-files-found: error
           compression-level: 0
@@ -153,7 +153,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: windows-x64
-          path: target/dist/discord/Yapfast-*
+          path: target/dist/discord/Yap-Energy-*
           if-no-files-found: error
           compression-level: 0
 
@@ -173,21 +173,21 @@ jobs:
           path: dist
       - name: Build the x64 Setup EXE and standalone EXE
         run: |
-          $zip = "dist/Yapfast-$env:VERSION-windows-x64.zip"
+          $zip = "dist/Yap-Energy-$env:VERSION-windows-x64.zip"
           python scripts/package-windows.py --installer-from-zip $zip --output installer
           $extract = Join-Path $env:RUNNER_TEMP "portable-check"
           Expand-Archive $zip -DestinationPath $extract -Force
-          $standalone = "installer/Yapfast-$env:VERSION-windows-x64.exe"
-          Copy-Item (Join-Path $extract "Yapfast-$env:VERSION-windows-x64/yapfast.exe") $standalone
+          $standalone = "installer/Yap-Energy-$env:VERSION-windows-x64.exe"
+          Copy-Item (Join-Path $extract "Yap-Energy-$env:VERSION-windows-x64/yapfast.exe") $standalone
           $smoke = Start-Process $standalone -ArgumentList '--smoke-test' -Wait -PassThru -WindowStyle Hidden
           if ($smoke.ExitCode -ne 0) {
             exit $smoke.ExitCode
           }
       - name: Install and smoke-test the x64 Setup EXE
         run: |
-          $setup = (Resolve-Path "installer/Yapfast-$env:VERSION-windows-x64-setup.exe").Path
-          $installDir = Join-Path $env:RUNNER_TEMP yapfast-setup
-          $log = Join-Path $env:RUNNER_TEMP yapfast-setup.log
+          $setup = (Resolve-Path "installer/Yap-Energy-$env:VERSION-windows-x64-setup.exe").Path
+          $installDir = Join-Path $env:RUNNER_TEMP yap-energy-setup
+          $log = Join-Path $env:RUNNER_TEMP yap-energy-setup.log
           $arguments = '/SP- /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="" /DIR="{0}" /LOG="{1}"' -f $installDir, $log
           $install = Start-Process $setup -ArgumentList $arguments -Wait -PassThru -WindowStyle Hidden
           if ($install.ExitCode -ne 0) {
@@ -230,32 +230,32 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release
-          cp dist/linux-x86_64/Yapfast-"$VERSION"-source.zip release/
+          cp dist/linux-x86_64/Yap-Energy-"$VERSION"-source.zip release/
           cp dist/linux-x86_64/*.pkg.tar.zst release/
           cp dist/linux-x86_64/*.AppImage{,.zsync} release/
           cp dist/windows-x64/*-windows-x64.zip release/
-          cp "dist/installer/Yapfast-$VERSION-windows-x64-setup.exe" release/
-          cp "dist/installer/Yapfast-$VERSION-windows-x64.exe" release/
+          cp "dist/installer/Yap-Energy-$VERSION-windows-x64-setup.exe" release/
+          cp "dist/installer/Yap-Energy-$VERSION-windows-x64.exe" release/
           (cd release && sha256sum -- * > SHA256SUMS.txt)
 
           {
-            echo "Build of Yapfast \`$VERSION\` from commit \`${COMMIT:0:7}\`."
+            echo "Build of **Yap Energy \`$VERSION\`** from commit \`${COMMIT:0:7}\`."
             echo
             echo "### Downloads"
-            echo "- **Windows (x64 Installer):** \`Yapfast-$VERSION-windows-x64-setup.exe\`"
-            echo "- **Windows (Portable .exe):** \`Yapfast-$VERSION-windows-x64.exe\` (or \`Yapfast-$VERSION-windows-x64.zip\` with licenses & launcher)"
-            echo "- **Linux (AppImage, x86_64):** \`Yapfast-$VERSION-x86_64.AppImage\` (\`chmod +x\` and run)"
+            echo "- **Windows (x64 Installer):** \`Yap-Energy-$VERSION-windows-x64-setup.exe\`"
+            echo "- **Windows (Portable .exe):** \`Yap-Energy-$VERSION-windows-x64.exe\` (or \`Yap-Energy-$VERSION-windows-x64.zip\` with licenses & launcher)"
+            echo "- **Linux (AppImage, x86_64):** \`Yap-Energy-$VERSION-x86_64.AppImage\` (\`chmod +x\` and run)"
             echo "- **Linux (Arch Package):** \`yapfast-*-x86_64.pkg.tar.zst\` (\`sudo pacman -U\`)"
           } > notes.md
 
-          flags=(--target "$COMMIT" --title "Yapfast $VERSION" --notes-file notes.md)
+          flags=(--target "$COMMIT" --title "Yap Energy $VERSION" --notes-file notes.md)
           if [ "$PRERELEASE" = "true" ]; then
             flags+=(--prerelease)
           fi
 
           if gh release view "$TAG" --repo "$GH_REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" release/* --clobber --repo "$GH_REPO"
-            gh release edit "$TAG" --notes-file notes.md --repo "$GH_REPO"
+            gh release edit "$TAG" --title "Yap Energy $VERSION" --notes-file notes.md --repo "$GH_REPO"
           else
             gh release create "$TAG" release/* "${flags[@]}" --repo "$GH_REPO"
           fi

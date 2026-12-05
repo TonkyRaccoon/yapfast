@@ -32,6 +32,19 @@ const HEADER: [MenuChoice; 12] = [
     MenuChoice::CopyId,
 ];
 
+/// A dialog that creates or edits a Discord rail server folder's name and color.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderDialog {
+    /// Existing folder room id (`discord-folder:{id}`), or `None` when creating.
+    pub folder: Option<String>,
+    /// Server id (`discord:{guild}`) when wrapping an existing server into a new folder.
+    pub server: Option<String>,
+    pub name: String,
+    pub color: Option<u32>,
+    pub saving: bool,
+    pub error: Option<String>,
+}
+
 /// A Discord server's privacy settings dialog: DMs, message requests,
 /// activity status, and activity joining.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -236,6 +249,28 @@ impl Application {
         if self.state.discord_online && self.may_leave(id) {
             choices.push(MenuChoice::LeaveServer);
         }
+        if self.state.discord_online {
+            let current_folder = self
+                .state
+                .servers
+                .iter()
+                .find(|server| server.id == id)
+                .and_then(|server| server.folder.as_ref())
+                .map(|folder| folder.id.as_str());
+            if current_folder.is_some() {
+                choices.push(MenuChoice::RemoveFromFolder);
+            } else {
+                choices.push(MenuChoice::CreateFolder);
+            }
+            if self
+                .state
+                .server_folders()
+                .iter()
+                .any(|(folder_id, ..)| Some(folder_id.as_str()) != current_folder)
+            {
+                choices.push(MenuChoice::MoveToFolder);
+            }
+        }
         choices.extend([MenuChoice::CopyLink, MenuChoice::CopyId]);
         choices
     }
@@ -258,7 +293,130 @@ impl Application {
             });
             listed.push(MenuChoice::FolderNotifications);
         }
+        if self.state.discord_online && self.state.is_folder(id) {
+            listed.push(MenuChoice::FolderSettings);
+            listed.push(MenuChoice::DissolveFolder);
+        }
         listed
+    }
+
+    /// Opens Folder Settings for an existing rail folder `folder`.
+    pub(super) fn open_folder_settings(&mut self, folder: String) {
+        let Some(existing) = self
+            .state
+            .folder_servers(&folder)
+            .find_map(|server| server.folder.as_ref())
+        else {
+            return;
+        };
+        self.state.folder_dialog = Some(FolderDialog {
+            folder: Some(existing.id.clone()),
+            server: None,
+            name: existing.name.clone().unwrap_or_default(),
+            color: existing.color,
+            saving: false,
+            error: None,
+        });
+    }
+
+    /// Opens the folder creation dialog wrapping `server`.
+    pub(super) fn open_create_folder(&mut self, server: String) {
+        if self.state.preview
+            || self.state.discord_user.is_none()
+            || !self.state.servers.iter().any(|known| known.id == server && known.discord)
+        {
+            return;
+        }
+        self.state.folder_dialog = Some(FolderDialog {
+            folder: None,
+            server: Some(server),
+            name: String::new(),
+            color: None,
+            saving: false,
+            error: None,
+        });
+    }
+
+    /// Saves the open folder dialog (creating or editing the folder).
+    pub(super) fn save_folder(&mut self, name: String, color: Option<u32>) -> Vec<Effect> {
+        let Some(dialog) = self
+            .state
+            .folder_dialog
+            .as_mut()
+            .filter(|dialog| !dialog.saving)
+        else {
+            return vec![];
+        };
+        let clean = name.trim().to_owned();
+        let next_name = (!clean.is_empty()).then_some(clean.clone());
+        if self.state.preview || self.state.discord_user.is_none() {
+            return vec![];
+        }
+        dialog.name = clean;
+        dialog.color = color;
+        dialog.error = None;
+        if let Some(folder_id) = dialog
+            .folder
+            .as_deref()
+            .and_then(crate::discord::parse_folder)
+        {
+            dialog.saving = true;
+            return vec![Effect::Backend(Command::Discord(
+                DiscordCommand::EditFolder {
+                    folder: folder_id.to_owned(),
+                    name: next_name,
+                    color,
+                },
+            ))];
+        }
+        if let Some(server_id) = dialog
+            .server
+            .as_deref()
+            .and_then(crate::discord::parse_server)
+        {
+            dialog.saving = true;
+            return vec![Effect::Backend(Command::Discord(
+                DiscordCommand::CreateFolder {
+                    server: server_id.to_owned(),
+                    name: next_name,
+                    color,
+                },
+            ))];
+        }
+        self.state.folder_dialog = None;
+        vec![]
+    }
+
+    /// Ungroups all servers in `folder` back into standalone servers.
+    pub(super) fn dissolve_folder(&mut self, folder: String) -> Vec<Effect> {
+        let Some(folder_id) = crate::discord::parse_folder(&folder) else {
+            return vec![];
+        };
+        if self.state.preview || self.state.discord_user.is_none() {
+            return vec![];
+        }
+        if let Some(dialog) = &mut self.state.folder_dialog
+            && dialog.folder.as_deref() == Some(folder.as_str())
+        {
+            dialog.saving = true;
+            dialog.error = None;
+        }
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::DissolveFolder(folder_id.to_owned()),
+        ))]
+    }
+
+    /// Removes a Discord server from its enclosing rail folder.
+    pub(super) fn remove_from_folder(&mut self, server: String) -> Vec<Effect> {
+        let Some(server_id) = crate::discord::parse_server(&server) else {
+            return vec![];
+        };
+        if self.state.preview || self.state.discord_user.is_none() {
+            return vec![];
+        }
+        vec![Effect::Backend(Command::Discord(
+            DiscordCommand::RemoveFromFolder(server_id.to_owned()),
+        ))]
     }
 
     /// How each Discord server of a rail folder notifies this account, by

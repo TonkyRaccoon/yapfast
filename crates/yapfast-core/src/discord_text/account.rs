@@ -575,6 +575,88 @@ pub(super) fn command(
         }
         return None;
     }
+    if let Command::Discord(DiscordCommand::CreateFolder {
+        server,
+        name,
+        color,
+    }) = command
+    {
+        match discord {
+            Ok(discord) => {
+                let (discord, events) = (discord.clone(), events.clone());
+                tokio::spawn(async move {
+                    let result = discord
+                        .create_folder(&server, name, color)
+                        .await
+                        .map_err(|error| error.to_string());
+                    let _ = events.send(Event::ServerFiled(result));
+                });
+            }
+            Err(why) => {
+                let _ = events.send(Event::ServerFiled(Err(why.into())));
+            }
+        }
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::EditFolder {
+        folder,
+        name,
+        color,
+    }) = command
+    {
+        match discord {
+            Ok(discord) => {
+                let (discord, events) = (discord.clone(), events.clone());
+                tokio::spawn(async move {
+                    let result = discord
+                        .edit_folder(&folder, name, color)
+                        .await
+                        .map_err(|error| error.to_string());
+                    let _ = events.send(Event::ServerFiled(result));
+                });
+            }
+            Err(why) => {
+                let _ = events.send(Event::ServerFiled(Err(why.into())));
+            }
+        }
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::DissolveFolder(folder)) = command {
+        match discord {
+            Ok(discord) => {
+                let (discord, events) = (discord.clone(), events.clone());
+                tokio::spawn(async move {
+                    let result = discord
+                        .dissolve_folder(&folder)
+                        .await
+                        .map_err(|error| error.to_string());
+                    let _ = events.send(Event::ServerFiled(result));
+                });
+            }
+            Err(why) => {
+                let _ = events.send(Event::ServerFiled(Err(why.into())));
+            }
+        }
+        return None;
+    }
+    if let Command::Discord(DiscordCommand::RemoveFromFolder(server)) = command {
+        match discord {
+            Ok(discord) => {
+                let (discord, events) = (discord.clone(), events.clone());
+                tokio::spawn(async move {
+                    let result = discord
+                        .remove_from_folder(&server)
+                        .await
+                        .map_err(|error| error.to_string());
+                    let _ = events.send(Event::ServerFiled(result));
+                });
+            }
+            Err(why) => {
+                let _ = events.send(Event::ServerFiled(Err(why.into())));
+            }
+        }
+        return None;
+    }
     if let Command::Discord(DiscordCommand::FavoriteChannel { room, favorite }) = command {
         match discord {
             Ok(discord) => {

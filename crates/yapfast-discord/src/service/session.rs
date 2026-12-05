@@ -593,6 +593,56 @@ impl Session<'_> {
                 let _ = reply.send(change);
                 Ok(())
             }
+            Request::CreateFolder {
+                server,
+                name,
+                color,
+                reply,
+            } => {
+                let change = self
+                    .tracker
+                    .create_folder(&server, name.as_deref(), color);
+                if change.is_some() {
+                    self.publisher
+                        .publish(&mut self.tracker, &self.shared.lists);
+                }
+                let _ = reply.send(change);
+                Ok(())
+            }
+            Request::EditFolder {
+                folder,
+                name,
+                color,
+                reply,
+            } => {
+                let change = self
+                    .tracker
+                    .edit_folder(&folder, name.as_deref(), color);
+                if change.is_some() {
+                    self.publisher
+                        .publish(&mut self.tracker, &self.shared.lists);
+                }
+                let _ = reply.send(change);
+                Ok(())
+            }
+            Request::DissolveFolder { folder, reply } => {
+                let change = self.tracker.dissolve_folder(&folder);
+                if change.is_some() {
+                    self.publisher
+                        .publish(&mut self.tracker, &self.shared.lists);
+                }
+                let _ = reply.send(change);
+                Ok(())
+            }
+            Request::RemoveFromFolder { server, reply } => {
+                let change = self.tracker.remove_from_folder(&server);
+                if change.is_some() {
+                    self.publisher
+                        .publish(&mut self.tracker, &self.shared.lists);
+                }
+                let _ = reply.send(change);
+                Ok(())
+            }
             Request::Favorites(encoded) => {
                 self.tracker.favorite_settings(&encoded);
                 self.publisher

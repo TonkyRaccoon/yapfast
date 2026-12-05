@@ -37,6 +37,29 @@ const LINK: f32 = 44.0;
 /// The fields' ids.
 const JOIN_FIELD: &str = "join-invite";
 const CHANNEL_FIELD: &str = "channel-name";
+const FOLDER_FIELD: &str = "folder-name";
+
+/// Preset folder RGB colors (matching Discord's swatches; `None` is Discord's default blurple).
+const FOLDER_SWATCHES: [Option<u32>; 18] = [
+    None,
+    Some(0x5865f2),
+    Some(0x1abc9c),
+    Some(0x2ecc71),
+    Some(0x3498db),
+    Some(0x9b59b6),
+    Some(0xe91e63),
+    Some(0xf1c40f),
+    Some(0xe67e22),
+    Some(0xe74c3c),
+    Some(0x95a5a6),
+    Some(0x607d8b),
+    Some(0x11806a),
+    Some(0x1f8b4c),
+    Some(0x206694),
+    Some(0x71368a),
+    Some(0xad1457),
+    Some(0xc27c0e),
+];
 
 /// The choices for a new invite link, as Discord's dialog words them, in
 /// the order of `INVITE_AGES` and `INVITE_USES`.
@@ -55,6 +78,8 @@ pub struct Dialogs {
     join: Option<String>,
     /// The channel dialog's name and kind, while it's open.
     channel: Option<ChannelDraft>,
+    /// Folder settings / create folder draft while open.
+    folder: Option<FolderDraft>,
     /// Whether the leave dialog showed at the last sync.
     leave_shown: bool,
     /// Whether the server privacy dialog showed at the last sync.
@@ -70,6 +95,11 @@ struct InviteChoice {
 struct ChannelDraft {
     name: String,
     voice: bool,
+}
+
+struct FolderDraft {
+    name: String,
+    color: Option<u32>,
 }
 
 #[derive(Clone, Debug)]
@@ -94,6 +124,11 @@ pub enum Event {
     CloseLeave,
     SetPrivacy(ServerPrivacy),
     ClosePrivacy,
+    FolderName(String),
+    FolderColor(Option<u32>),
+    SaveFolder,
+    CloseFolder,
+    DissolveFolder(String),
     /// The moved channel takes its category's permissions (true), keeps
     /// its own (false), or stays where it was (none).
     MoveSync(Option<bool>),
@@ -110,6 +145,7 @@ pub fn is_open(state: &AppState) -> bool {
         || state.channel_dialog.is_some()
         || state.leave.is_some()
         || state.server_privacy.is_some()
+        || state.folder_dialog.is_some()
         || state.move_sync.is_some()
 }
 
@@ -179,6 +215,17 @@ impl Dialogs {
             focus = Some(NOBODY);
         }
         local.privacy_shown = state.server_privacy.is_some();
+        match &state.folder_dialog {
+            Some(asked) if local.folder.is_none() => {
+                local.folder = Some(FolderDraft {
+                    name: asked.name.clone(),
+                    color: asked.color,
+                });
+                focus = Some(FOLDER_FIELD);
+            }
+            Some(_) => {}
+            None => local.folder = None,
+        }
         match focus {
             Some(id) => operation::focus(Id::new(id)),
             None => Task::none(),
@@ -285,6 +332,37 @@ impl Dialogs {
             Event::CloseLeave => Action::CloseLeave,
             Event::SetPrivacy(privacy) => Action::SetServerPrivacy(privacy),
             Event::ClosePrivacy => Action::CloseServerPrivacy,
+            Event::FolderName(name) => {
+                if let Some(draft) = &mut local.folder {
+                    draft.name = name;
+                }
+                return Task::none();
+            }
+            Event::FolderColor(color) => {
+                if let Some(draft) = &mut local.folder {
+                    draft.color = color;
+                }
+                return Task::none();
+            }
+            Event::SaveFolder => {
+                let saving = cx
+                    .state()
+                    .folder_dialog
+                    .as_ref()
+                    .is_none_or(|asked| asked.saving);
+                let Some(draft) = &local.folder else {
+                    return Task::none();
+                };
+                if saving {
+                    return Task::none();
+                }
+                Action::SaveFolder {
+                    name: draft.name.clone(),
+                    color: draft.color,
+                }
+            }
+            Event::CloseFolder => Action::CloseFolderDialog,
+            Event::DissolveFolder(folder) => Action::DissolveFolder(folder),
             Event::MoveSync(sync) => Action::AnswerMoveSync(sync),
         };
         cx.dispatch(action);
@@ -300,6 +378,8 @@ impl Dialogs {
         let state = cx.state();
         let (close, enter) = if state.move_sync.is_some() {
             (Event::MoveSync(None), Some(Event::MoveSync(Some(true))))
+        } else if state.folder_dialog.is_some() {
+            (Event::CloseFolder, Some(Event::SaveFolder))
         } else if state.server_privacy.is_some() {
             (Event::ClosePrivacy, None)
         } else if state.leave.is_some() {
@@ -313,7 +393,11 @@ impl Dialogs {
         } else {
             return Task::none();
         };
-        let busy = state.leave.as_ref().is_some_and(|leave| leave.leaving);
+        let busy = state.leave.as_ref().is_some_and(|leave| leave.leaving)
+            || state
+                .folder_dialog
+                .as_ref()
+                .is_some_and(|folder| folder.saving);
         match (named, enter) {
             (Some(key::Named::Escape), _) => self.update(close, cx),
             (Some(key::Named::Enter), Some(enter)) if !busy => self.update(enter, cx),
@@ -340,6 +424,9 @@ impl<'a> View<'a> {
         let state = self.cx.state;
         if state.move_sync.is_some() {
             return self.move_sync_view();
+        }
+        if state.folder_dialog.is_some() {
+            return self.folder_dialog_view();
         }
         if state.server_privacy.is_some() {
             return self.privacy_view();
@@ -886,6 +973,108 @@ impl<'a> View<'a> {
             body,
             WIDE,
             message(Event::MoveSync(None)),
+        ))
+    }
+
+    /// Creates or edits a server folder: its name and swatch color.
+    fn folder_dialog_view(self) -> Option<Element<'a, Message>> {
+        let dialog = self.cx.state.folder_dialog.as_ref()?;
+        let draft = self.s.folder.as_ref()?;
+        let theme = self.cx.look.theme;
+        let ready = !dialog.saving;
+        let creating = dialog.folder.is_none();
+        let title = if creating {
+            "Create folder".to_owned()
+        } else {
+            "Folder settings".to_owned()
+        };
+        let swatch = |choice: Option<u32>| -> Element<'a, Message> {
+            let rgb_val = choice.unwrap_or(0x5865f2);
+            let color = iced::Color::from_rgb8(
+                ((rgb_val >> 16) & 0xff) as u8,
+                ((rgb_val >> 8) & 0xff) as u8,
+                (rgb_val & 0xff) as u8,
+            );
+            let selected = draft.color == choice;
+            let border_color = if selected {
+                theme.text
+            } else {
+                iced::Color::TRANSPARENT
+            };
+            let chip = button(container(iced::widget::Space::new().width(24).height(24)).style(
+                move |_| iced::widget::container::Style {
+                    background: Some(color.into()),
+                    border: iced::Border {
+                        color: border_color,
+                        width: if selected { 2.0 } else { 0.0 },
+                        radius: 6.0.into(),
+                    },
+                    ..Default::default()
+                },
+            ))
+            .padding(2)
+            .style(|_, _| button::Style::default());
+            if ready {
+                chip.on_press(message(Event::FolderColor(choice))).into()
+            } else {
+                chip.into()
+            }
+        };
+        let row1 = row(FOLDER_SWATCHES[..9].iter().copied().map(swatch)).spacing(6);
+        let mut row2 = row(FOLDER_SWATCHES[9..].iter().copied().map(swatch)).spacing(6);
+        if let Some(custom) = draft.color
+            && !FOLDER_SWATCHES.contains(&Some(custom))
+        {
+            row2 = row2.push(swatch(Some(custom)));
+        }
+        let mut body = vec![
+            self.cx.look.dialog_head(title, message(Event::CloseFolder)),
+            form::heading(theme, "FOLDER NAME"),
+            form::field(theme, FOLDER_FIELD, "Server folder", &draft.name)
+                .padding([8.0, 10.0])
+                .on_input(|name| message(Event::FolderName(name)))
+                .on_submit(message(Event::SaveFolder))
+                .into(),
+            form::heading(theme, "FOLDER COLOR"),
+            iced::widget::column![row1, row2].spacing(6).into(),
+        ];
+        if let Some(error) = &dialog.error {
+            body.push(form::note_in(error.as_str(), theme.danger));
+        }
+        let mut actions = Vec::new();
+        if let Some(folder_id) = &dialog.folder {
+            actions.push(
+                action(
+                    theme,
+                    "Dissolve folder",
+                    Kind::Ghost,
+                    ready.then(|| message(Event::DissolveFolder(folder_id.clone()))),
+                )
+                .into(),
+            );
+        }
+        actions.extend([
+            action(
+                theme,
+                "Cancel",
+                Kind::Ghost,
+                Some(message(Event::CloseFolder)),
+            )
+            .into(),
+            action(
+                theme,
+                if creating { "Create" } else { "Save" },
+                Kind::Primary,
+                ready.then(|| message(Event::SaveFolder)),
+            )
+            .into(),
+        ]);
+        body.push(buttons(actions));
+        Some(crate::theme_art::framed_dialog(
+            self.cx,
+            body,
+            WIDE,
+            message(Event::CloseFolder),
         ))
     }
 }

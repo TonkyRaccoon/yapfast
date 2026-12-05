@@ -305,7 +305,8 @@ pub(crate) fn write_server_list(entries: &[Folder]) -> String {
         let packed: Vec<u8> = entry
             .servers
             .iter()
-            .flat_map(|id| id.parse::<u64>().unwrap().to_le_bytes())
+            .filter_map(|id| id.parse::<u64>().ok())
+            .flat_map(u64::to_le_bytes)
             .collect();
         let mut folder = Vec::new();
         put_bytes(&mut folder, FOLDER_GUILDS, &packed);
@@ -315,7 +316,7 @@ pub(crate) fn write_server_list(entries: &[Folder]) -> String {
             put_varint(&mut wrapper, id);
             put_bytes(&mut folder, FOLDER_ID, &wrapper);
         }
-        if let Some(name) = &entry.name {
+        if let Some(name) = entry.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
             let mut wrapper = Vec::new();
             put_bytes(&mut wrapper, 1, name.as_bytes());
             put_bytes(&mut folder, FOLDER_NAME, &wrapper);
@@ -333,20 +334,7 @@ pub(crate) fn write_server_list(entries: &[Folder]) -> String {
     base64::engine::general_purpose::STANDARD.encode(settings)
 }
 
-/// Builds a patch that moves a server. With `before` set, insert beside the
-/// target. Otherwise, put the server into the target's folder.
-pub(crate) fn file_server<'a>(
-    list: &ServerList,
-    joined: impl Iterator<Item = &'a str>,
-    server: &str,
-    source_folder: bool,
-    target: &str,
-    folder: bool,
-    before: Option<bool>,
-) -> Option<String> {
-    if source_folder == folder && server == target {
-        return None;
-    }
+fn ordered_entries<'a>(list: &ServerList, joined: impl Iterator<Item = &'a str>) -> Vec<Folder> {
     let placed: std::collections::HashSet<_> = list.order.iter().map(String::as_str).collect();
     let mut membership = std::collections::HashMap::new();
     for (index, folder) in list.folders.iter().enumerate() {
@@ -372,6 +360,39 @@ pub(crate) fn file_server<'a>(
             });
         }
     }
+    entries
+}
+
+fn next_folder_id(entries: &[Folder]) -> String {
+    loop {
+        let id = rand::random::<u32>().to_string();
+        if id != "0" && entries.iter().all(|entry| entry.id != id) {
+            return id;
+        }
+    }
+}
+
+fn clean_folder_name(name: Option<&str>) -> Option<String> {
+    name.map(str::trim)
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+}
+
+/// Builds a patch that moves a server. With `before` set, insert beside the
+/// target. Otherwise, put the server into the target's folder.
+pub(crate) fn file_server<'a>(
+    list: &ServerList,
+    joined: impl Iterator<Item = &'a str>,
+    server: &str,
+    source_folder: bool,
+    target: &str,
+    folder: bool,
+    before: Option<bool>,
+) -> Option<String> {
+    if source_folder == folder && server == target {
+        return None;
+    }
+    let mut entries = ordered_entries(list, joined);
     let destination = entries.iter().position(|entry| {
         if folder {
             entry.id == target
@@ -419,19 +440,114 @@ pub(crate) fn file_server<'a>(
         return None;
     }
     if entries[destination].id.is_empty() {
-        let id = loop {
-            let id = rand::random::<u32>().to_string();
-            if id != "0" && entries.iter().all(|entry| entry.id != id) {
-                break id;
-            }
-        };
-        entries[destination].id = id;
+        entries[destination].id = next_folder_id(&entries);
     }
     entries[source].servers.retain(|id| id != server);
     entries[destination].servers.push(server.to_owned());
     if entries[source].servers.is_empty() {
         entries.remove(source);
     }
+    Some(write_server_list(&entries))
+}
+
+/// Wraps `server` (removing it from any previous folder) into a brand-new folder.
+pub(crate) fn create_folder<'a>(
+    list: &ServerList,
+    joined: impl Iterator<Item = &'a str>,
+    server: &str,
+    name: Option<&str>,
+    color: Option<u32>,
+) -> Option<String> {
+    let mut entries = ordered_entries(list, joined);
+    let source = entries
+        .iter()
+        .position(|entry| entry.servers.iter().any(|id| id == server))?;
+    let folder_id = next_folder_id(&entries);
+    let clean_name = clean_folder_name(name);
+    if entries[source].id.is_empty() {
+        entries[source].id = folder_id;
+        entries[source].name = clean_name;
+        entries[source].color = color;
+    } else {
+        entries[source].servers.retain(|id| id != server);
+        entries.insert(
+            source + 1,
+            Folder {
+                id: folder_id,
+                name: clean_name,
+                color,
+                servers: vec![server.to_owned()],
+            },
+        );
+        entries.retain(|entry| !entry.servers.is_empty());
+    }
+    Some(write_server_list(&entries))
+}
+
+/// Updates an existing folder's name and color.
+pub(crate) fn edit_folder<'a>(
+    list: &ServerList,
+    joined: impl Iterator<Item = &'a str>,
+    folder_id: &str,
+    name: Option<&str>,
+    color: Option<u32>,
+) -> Option<String> {
+    let mut entries = ordered_entries(list, joined);
+    let entry = entries.iter_mut().find(|entry| entry.id == folder_id)?;
+    let next_name = clean_folder_name(name);
+    if entry.name == next_name && entry.color == color {
+        return None;
+    }
+    entry.name = next_name;
+    entry.color = color;
+    Some(write_server_list(&entries))
+}
+
+/// Ungroups every server inside `folder_id` into standalone server entries.
+pub(crate) fn dissolve_folder<'a>(
+    list: &ServerList,
+    joined: impl Iterator<Item = &'a str>,
+    folder_id: &str,
+) -> Option<String> {
+    let mut entries = ordered_entries(list, joined);
+    let pos = entries.iter().position(|entry| entry.id == folder_id)?;
+    let folder = entries.remove(pos);
+    for (offset, server) in folder.servers.into_iter().enumerate() {
+        entries.insert(
+            pos + offset,
+            Folder {
+                servers: vec![server],
+                ..Folder::default()
+            },
+        );
+    }
+    Some(write_server_list(&entries))
+}
+
+/// Removes `server` from its folder and places it standalone right after the folder.
+pub(crate) fn remove_from_folder<'a>(
+    list: &ServerList,
+    joined: impl Iterator<Item = &'a str>,
+    server: &str,
+) -> Option<String> {
+    let mut entries = ordered_entries(list, joined);
+    let pos = entries
+        .iter()
+        .position(|entry| !entry.id.is_empty() && entry.servers.iter().any(|id| id == server))?;
+    entries[pos].servers.retain(|id| id != server);
+    let insert_at = if entries[pos].servers.is_empty() {
+        entries.remove(pos);
+        pos
+    } else {
+        pos + 1
+    };
+    entries.insert(
+        insert_at,
+        Folder {
+            servers: vec![server.to_owned()],
+            ..Folder::default()
+        },
+    );
     Some(write_server_list(&entries))
 }
 
@@ -974,6 +1090,46 @@ mod tests {
 
         assert!(file_server(&list, [].into_iter(), "42", true, "2", false, Some(false)).is_none());
         assert!(file_server(&list, [].into_iter(), "42", true, "43", true, None).is_none());
+    }
+
+    #[test]
+    fn creating_editing_removing_and_dissolving_folders() {
+        let joined = ["1", "2", "3"];
+        let base = ServerList {
+            order: joined.map(str::to_owned).into(),
+            folders: vec![],
+        };
+        let created = create_folder(&base, joined.into_iter(), "1", Some("  Games  "), Some(0x1abc9c))
+            .unwrap();
+        let list = server_list(&created).unwrap();
+        assert_eq!(list.order, ["1", "2", "3"]);
+        assert_eq!(list.folders.len(), 1);
+        assert_eq!(list.folders[0].name.as_deref(), Some("Games"));
+        assert_eq!(list.folders[0].color, Some(0x1abc9c));
+        assert_eq!(list.folders[0].servers, ["1"]);
+
+        let folder_id = list.folders[0].id.clone();
+        let added = file_server(&list, joined.into_iter(), "2", false, &folder_id, true, None)
+            .unwrap();
+        let list = server_list(&added).unwrap();
+        assert_eq!(list.folders[0].servers, ["1", "2"]);
+
+        let edited = edit_folder(&list, joined.into_iter(), &folder_id, Some("   "), Some(0xe74c3c))
+            .unwrap();
+        let list = server_list(&edited).unwrap();
+        assert_eq!(list.folders[0].name, None);
+        assert_eq!(list.folders[0].color, Some(0xe74c3c));
+
+        let removed = remove_from_folder(&list, joined.into_iter(), "1").unwrap();
+        let list = server_list(&removed).unwrap();
+        assert_eq!(list.folders.len(), 1);
+        assert_eq!(list.folders[0].servers, ["2"]);
+        assert_eq!(list.order, ["2", "1", "3"]);
+
+        let dissolved = dissolve_folder(&list, joined.into_iter(), &folder_id).unwrap();
+        let list = server_list(&dissolved).unwrap();
+        assert!(list.folders.is_empty());
+        assert_eq!(list.order, ["2", "1", "3"]);
     }
 
     fn status_only(status: &str) -> String {

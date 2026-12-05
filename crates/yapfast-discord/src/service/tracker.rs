@@ -1591,6 +1591,21 @@ impl Tracker {
         }
     }
 
+    fn apply_server_list_patch(&mut self, patch: String) -> Option<super::ServerListWrite> {
+        let shown = settings::server_list(&patch)?;
+        if *self.server_list == shown {
+            return None;
+        }
+        let shown = Arc::new(shown);
+        let previous = self.server_list.clone();
+        self.set_server_list(shown.clone());
+        Some(super::ServerListWrite {
+            patch,
+            previous,
+            shown,
+        })
+    }
+
     pub(super) fn file_server(
         &mut self,
         server: &str,
@@ -1609,18 +1624,41 @@ impl Tracker {
             folder,
             before,
         )?;
-        let shown = settings::server_list(&patch)?;
-        if *self.server_list == shown {
-            return None;
-        }
-        let shown = Arc::new(shown);
-        let previous = self.server_list.clone();
-        self.set_server_list(shown.clone());
-        Some(super::ServerListWrite {
-            patch,
-            previous,
-            shown,
-        })
+        self.apply_server_list_patch(patch)
+    }
+
+    pub(super) fn create_folder(
+        &mut self,
+        server: &str,
+        name: Option<&str>,
+        color: Option<u32>,
+    ) -> Option<super::ServerListWrite> {
+        let joined = self.servers.iter().map(|server| server.id.as_str());
+        let patch = settings::create_folder(&self.server_list, joined, server, name, color)?;
+        self.apply_server_list_patch(patch)
+    }
+
+    pub(super) fn edit_folder(
+        &mut self,
+        folder: &str,
+        name: Option<&str>,
+        color: Option<u32>,
+    ) -> Option<super::ServerListWrite> {
+        let joined = self.servers.iter().map(|server| server.id.as_str());
+        let patch = settings::edit_folder(&self.server_list, joined, folder, name, color)?;
+        self.apply_server_list_patch(patch)
+    }
+
+    pub(super) fn dissolve_folder(&mut self, folder: &str) -> Option<super::ServerListWrite> {
+        let joined = self.servers.iter().map(|server| server.id.as_str());
+        let patch = settings::dissolve_folder(&self.server_list, joined, folder)?;
+        self.apply_server_list_patch(patch)
+    }
+
+    pub(super) fn remove_from_folder(&mut self, server: &str) -> Option<super::ServerListWrite> {
+        let joined = self.servers.iter().map(|server| server.id.as_str());
+        let patch = settings::remove_from_folder(&self.server_list, joined, server)?;
+        self.apply_server_list_patch(patch)
     }
 
     pub(super) fn restore_server_list(&mut self, change: super::ServerListWrite) -> bool {

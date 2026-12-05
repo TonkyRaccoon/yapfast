@@ -272,6 +272,7 @@ pub enum MenuAct {
     InviteTo,
     App,
     MoveTo,
+    MoveToFolder,
     /// One of a server's scheduled events, which only shows.
     Event,
     /// A message's picture or video, by its place in the row's `key`:
@@ -999,7 +1000,8 @@ fn carry_out(app: &mut App, row: &MenuRow, ticked: Option<bool>, stays: bool) ->
         | MenuAct::Role
         | MenuAct::InviteTo
         | MenuAct::App
-        | MenuAct::MoveTo => {
+        | MenuAct::MoveTo
+        | MenuAct::MoveToFolder => {
             Task::batch([focus, crate::place_menus::sub_act(app, &menu, row, ticked)])
         }
         MenuAct::CopyImage
@@ -1248,6 +1250,7 @@ pub fn act(
         | MenuAct::InviteTo
         | MenuAct::App
         | MenuAct::MoveTo
+        | MenuAct::MoveToFolder
         | MenuAct::CopyImage
         | MenuAct::SaveMedia
         | MenuAct::CopyMediaLink

@@ -109,6 +109,16 @@ pub enum MenuChoice {
     MuteFolder,
     UnmuteFolder,
     FolderNotifications,
+    /// Open folder settings to edit a rail folder's name and color.
+    FolderSettings,
+    /// Ungroup all servers inside a rail folder.
+    DissolveFolder,
+    /// Wrap a Discord server in a new rail folder.
+    CreateFolder,
+    /// Move a Discord server into an existing rail folder, in a submenu.
+    MoveToFolder,
+    /// Remove a Discord server from its enclosing rail folder.
+    RemoveFromFolder,
     /// Make an invite link to a Discord server or channel.
     Invite,
     /// Pin a Discord server's channel to the top of its channel list, for
@@ -413,6 +423,38 @@ impl AppState {
             .iter()
             .map(Arc::as_ref)
             .filter(move |server| server.folder.as_ref().is_some_and(|folder| folder.id == id))
+    }
+
+    /// Distinct Discord rail folders in rail order, with a fallback label when
+    /// unnamed.
+    pub fn server_folders(&self) -> Vec<(String, String, Option<u32>)> {
+        let mut folders: Vec<(String, String, Option<u32>, Vec<&str>)> = Vec::new();
+        for server in &self.servers {
+            let Some(folder) = server.folder.as_ref().filter(|_| server.discord) else {
+                continue;
+            };
+            if let Some(existing) = folders.iter_mut().find(|(id, ..)| *id == folder.id) {
+                existing.3.push(&server.name);
+            } else {
+                folders.push((
+                    folder.id.clone(),
+                    folder.name.clone().unwrap_or_default(),
+                    folder.color,
+                    vec![&server.name],
+                ));
+            }
+        }
+        folders
+            .into_iter()
+            .map(|(id, name, color, names)| {
+                let label = if name.is_empty() {
+                    names.into_iter().take(3).collect::<Vec<_>>().join(", ")
+                } else {
+                    name
+                };
+                (id, label, color)
+            })
+            .collect()
     }
 
     /// What a rail folder's menu offers: marking its servers read, always,

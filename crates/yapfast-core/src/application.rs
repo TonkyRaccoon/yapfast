@@ -652,6 +652,8 @@ pub struct AppState {
     pub leave: Option<LeaveDialog>,
     /// A Discord server's privacy settings dialog, while it's open.
     pub server_privacy: Option<ServerPrivacyDialog>,
+    /// Creates or edits a Discord rail server folder's name and color.
+    pub folder_dialog: Option<FolderDialog>,
     /// Asks whether a channel dragged into a category takes its
     /// permissions, while it's open.
     pub move_sync: Option<MoveSync>,
@@ -2694,6 +2696,16 @@ pub enum Action {
         target: String,
         before: Option<bool>,
     },
+    /// Open Folder Settings for an existing rail folder, or create one around a server.
+    OpenFolderSettings(String),
+    OpenCreateFolder(String),
+    SaveFolder {
+        name: String,
+        color: Option<u32>,
+    },
+    CloseFolderDialog,
+    DissolveFolder(String),
+    RemoveFromFolder(String),
     /// Share the game the Discord account plays, or stop.
     ShowGame(bool),
     /// Set how loud the Discord account's soundboard plays, on its slider
@@ -4712,6 +4724,21 @@ impl Application {
                     },
                 ))]
             }
+            Action::OpenFolderSettings(folder) => {
+                self.open_folder_settings(folder);
+                vec![]
+            }
+            Action::OpenCreateFolder(server) => {
+                self.open_create_folder(server);
+                vec![]
+            }
+            Action::SaveFolder { name, color } => self.save_folder(name, color),
+            Action::CloseFolderDialog => {
+                self.state.folder_dialog = None;
+                vec![]
+            }
+            Action::DissolveFolder(folder) => self.dissolve_folder(folder),
+            Action::RemoveFromFolder(server) => self.remove_from_folder(server),
             Action::SetStatus(status) => {
                 if self.state.preview
                     || self.state.discord_user.is_none()
@@ -5567,8 +5594,21 @@ impl Application {
                 }
             }
             Event::ServerFiled(result) => {
-                if let Err(error) = result {
-                    self.state.notice = Some(format!("Couldn't save your server folders: {error}"));
+                match result {
+                    Ok(()) => {
+                        self.state.folder_dialog = None;
+                    }
+                    Err(error) => {
+                        if let Some(dialog) = &mut self.state.folder_dialog
+                            && dialog.saving
+                        {
+                            dialog.saving = false;
+                            dialog.error = Some(error);
+                        } else {
+                            self.state.notice =
+                                Some(format!("Couldn't save your server folders: {error}"));
+                        }
+                    }
                 }
             }
             Event::StatusSet(result) => {

@@ -187,6 +187,22 @@ fn place_menu(
                 MenuChoice::FolderNotifications => {
                     row.submenu = folder_levels(&folder_known);
                 }
+                MenuChoice::MoveToFolder => {
+                    let current = state
+                        .servers
+                        .iter()
+                        .find(|known| known.id == id)
+                        .and_then(|known| known.folder.as_ref())
+                        .map(|f| f.id.as_str());
+                    row.submenu = state
+                        .server_folders()
+                        .into_iter()
+                        .filter(|(folder_id, ..)| Some(folder_id.as_str()) != current)
+                        .map(|(folder_id, name, _)| {
+                            MenuRow::plain(MenuAct::MoveToFolder, name).key(folder_id)
+                        })
+                        .collect();
+                }
                 _ => {}
             }
             row
@@ -351,6 +367,10 @@ pub fn choose_place(app: &mut App, place: String, choice: MenuChoice) -> Task<Me
         MenuChoice::DuplicateChannel => Action::AskChannel(ChannelAsk::Duplicate(place)),
         MenuChoice::DeleteChannel => Action::AskChannel(ChannelAsk::Delete(place)),
         MenuChoice::LeaveServer => Action::AskLeaveServer(place),
+        MenuChoice::FolderSettings => Action::OpenFolderSettings(place),
+        MenuChoice::CreateFolder => Action::OpenCreateFolder(place),
+        MenuChoice::DissolveFolder => Action::DissolveFolder(place),
+        MenuChoice::RemoveFromFolder => Action::RemoveFromFolder(place),
         MenuChoice::JoinThread | MenuChoice::LeaveThread => Action::JoinThread {
             room: place,
             join: choice == MenuChoice::JoinThread,
@@ -484,6 +504,11 @@ pub fn sub_act(
             .voice
             .as_ref()
             .and_then(|(room, user)| core.move_to(room, user, &row.key)),
+        MenuAct::MoveToFolder => Some(Action::FileServer {
+            server: place,
+            target: row.key.clone(),
+            before: None,
+        }),
         _ => None,
     };
     match action {
@@ -916,6 +941,11 @@ pub fn group_of(choice: MenuChoice) -> u8 {
         | MenuChoice::CreateCategory
         | MenuChoice::EditChannel
         | MenuChoice::DuplicateChannel => 6,
+        MenuChoice::FolderSettings
+        | MenuChoice::CreateFolder
+        | MenuChoice::MoveToFolder
+        | MenuChoice::RemoveFromFolder
+        | MenuChoice::DissolveFolder => 13,
         MenuChoice::DeleteChannel | MenuChoice::LeaveServer | MenuChoice::LeaveGroup => 7,
         // A group of its own, as in Discord's menus.
         MenuChoice::AddFavorite | MenuChoice::RemoveFavorite => 11,
@@ -943,7 +973,11 @@ pub fn icon(choice: MenuChoice) -> Icon {
         C::AddNickname | C::EditNickname => Icon::UserPen,
         C::LeaveGroup | C::LeaveServer | C::LeaveThread => Icon::LogOut,
         C::Apps => Icon::Slash,
-        C::ServerSettings => Icon::Settings,
+        C::ServerSettings | C::FolderSettings => Icon::Settings,
+        C::CreateFolder => Icon::FolderPlus,
+        C::MoveToFolder => Icon::Forward,
+        C::RemoveFromFolder => Icon::LogOut,
+        C::DissolveFolder => Icon::Trash,
         C::ServerBoost => Icon::Gem,
         C::Unfriend => Icon::UserMinus,
         C::Ignore | C::Unignore | C::HideMuted | C::RemoveFromChannelList | C::UnfollowCategory => {
@@ -1037,6 +1071,11 @@ pub fn label(choice: MenuChoice) -> &'static str {
         MenuChoice::ServerPrivacy => "Privacy settings",
         MenuChoice::MuteFolder => "Mute folder",
         MenuChoice::UnmuteFolder => "Unmute folder",
+        MenuChoice::FolderSettings => "Folder settings",
+        MenuChoice::DissolveFolder => "Dissolve folder",
+        MenuChoice::CreateFolder => "Create folder",
+        MenuChoice::MoveToFolder => "Move to folder",
+        MenuChoice::RemoveFromFolder => "Remove from folder",
         MenuChoice::ShowAllChannels => "Show all channels",
         MenuChoice::HideMuted => "Hide muted channels",
         MenuChoice::Invite => "Invite to channel",

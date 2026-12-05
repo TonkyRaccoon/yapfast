@@ -3759,6 +3759,22 @@ pub enum DiscordCommand {
         folder: bool,
         before: Option<bool>,
     },
+    /// Wraps a Discord server into a new rail folder with optional name and RGB color.
+    CreateFolder {
+        server: String,
+        name: Option<String>,
+        color: Option<u32>,
+    },
+    /// Updates a Discord rail folder's name and RGB color.
+    EditFolder {
+        folder: String,
+        name: Option<String>,
+        color: Option<u32>,
+    },
+    /// Ungroups every server in a Discord rail folder.
+    DissolveFolder(String),
+    /// Removes a Discord server from its enclosing rail folder.
+    RemoveFromFolder(String),
     /// Share the game the Discord account plays, or stop;
     /// [`Event::ShowGameSet`] follows.
     ShowGame(bool),

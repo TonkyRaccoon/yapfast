@@ -506,6 +506,7 @@ fn a_discord_servers_menu_and_header_offer_its_notifications() {
             ServerSettings,
             EditServerProfile,
             LeaveServer,
+            CreateFolder,
             CopyLink,
             CopyId
         ]
@@ -871,4 +872,78 @@ fn server_privacy_reads_saves_and_reverts_on_failure() {
 
     app.dispatch(Action::CloseServerPrivacy);
     assert!(app.state.server_privacy.is_none());
+}
+
+#[test]
+#[cfg(feature = "discord")]
+fn server_folders_can_be_created_edited_moved_and_dissolved() {
+    use yapfast_discord::settings::Folder as DiscordFolder;
+    let mut app = discord_server();
+    // Server outside a folder offers CreateFolder.
+    let choices = app.menu_choices("discord:10");
+    assert!(choices.contains(&MenuChoice::CreateFolder));
+    assert!(!choices.contains(&MenuChoice::RemoveFromFolder));
+
+    app.dispatch(Action::OpenCreateFolder("discord:10".into()));
+    assert!(app.state.folder_dialog.as_ref().is_some_and(|d| d.folder.is_none()));
+    assert!(matches!(
+        app.dispatch(Action::SaveFolder {
+            name: "  Work  ".into(),
+            color: Some(0x3498db),
+        })
+        .as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::CreateFolder {
+            server,
+            name: Some(name),
+            color: Some(0x3498db),
+        }))] if server == "10" && name == "Work"
+    ));
+    assert!(app.state.folder_dialog.as_ref().unwrap().saving);
+    app.apply(Event::ServerFiled(Err("rate limited".into())));
+    assert_eq!(
+        app.state.folder_dialog.as_ref().unwrap().error.as_deref(),
+        Some("rate limited")
+    );
+    app.apply(Event::ServerFiled(Ok(())));
+    assert!(app.state.folder_dialog.is_none());
+
+    // Snapshot now lists the server in folder 77.
+    let mut snap = (**app.discord.as_ref().unwrap()).clone();
+    snap.folders = vec![DiscordFolder {
+        id: "77".into(),
+        name: Some("Work".into()),
+        color: Some(0x3498db),
+        servers: vec!["10".into()],
+    }];
+    app.apply(discord_event(Arc::new(snap)));
+
+    let folder_choices = app.menu_choices("discord-folder:77");
+    assert!(folder_choices.contains(&MenuChoice::FolderSettings));
+    assert!(folder_choices.contains(&MenuChoice::DissolveFolder));
+    let server_choices = app.menu_choices("discord:10");
+    assert!(server_choices.contains(&MenuChoice::RemoveFromFolder));
+
+    app.dispatch(Action::OpenFolderSettings("discord-folder:77".into()));
+    assert!(matches!(
+        app.dispatch(Action::SaveFolder {
+            name: "Friends".into(),
+            color: Some(0xe74c3c),
+        })
+        .as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::EditFolder {
+            folder,
+            name: Some(name),
+            color: Some(0xe74c3c),
+        }))] if folder == "77" && name == "Friends"
+    ));
+    assert!(matches!(
+        app.dispatch(Action::DissolveFolder("discord-folder:77".into())).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::DissolveFolder(folder)))]
+            if folder == "77"
+    ));
+    assert!(matches!(
+        app.dispatch(Action::RemoveFromFolder("discord:10".into())).as_slice(),
+        [Effect::Backend(Command::Discord(DiscordCommand::RemoveFromFolder(server)))]
+            if server == "10"
+    ));
 }

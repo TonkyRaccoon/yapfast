@@ -755,6 +755,26 @@ enum Request {
         before: Option<bool>,
         reply: oneshot::Sender<Option<ServerListWrite>>,
     },
+    CreateFolder {
+        server: String,
+        name: Option<String>,
+        color: Option<u32>,
+        reply: oneshot::Sender<Option<ServerListWrite>>,
+    },
+    EditFolder {
+        folder: String,
+        name: Option<String>,
+        color: Option<u32>,
+        reply: oneshot::Sender<Option<ServerListWrite>>,
+    },
+    DissolveFolder {
+        folder: String,
+        reply: oneshot::Sender<Option<ServerListWrite>>,
+    },
+    RemoveFromFolder {
+        server: String,
+        reply: oneshot::Sender<Option<ServerListWrite>>,
+    },
     RestoreServerList(ServerListWrite),
     Favorites(String),
     /// A thread about to open, from its channel object, for the tracker to
@@ -3023,6 +3043,23 @@ impl Discord {
         Ok(())
     }
 
+    async fn write_server_list_change(
+        &self,
+        make: impl FnOnce(oneshot::Sender<Option<ServerListWrite>>) -> Request,
+    ) -> Result<()> {
+        let _turn = self.folder_writes.lock().await;
+        let (reply, changed) = oneshot::channel();
+        let _ = self.requests.send(make(reply));
+        let Some(change) = changed.await.context("Discord isn't connected right now")? else {
+            return Ok(());
+        };
+        let result = self.api.set_user_settings(&change.patch).await;
+        if result.is_err() {
+            let _ = self.requests.send(Request::RestoreServerList(change));
+        }
+        result
+    }
+
     /// Moves a server beside or into the target, or moves a whole folder.
     pub async fn file_server(
         &self,
@@ -3032,24 +3069,65 @@ impl Discord {
         folder: bool,
         before: Option<bool>,
     ) -> Result<()> {
-        let _turn = self.folder_writes.lock().await;
-        let (reply, changed) = oneshot::channel();
-        let _ = self.requests.send(Request::FileServer {
+        self.write_server_list_change(|reply| Request::FileServer {
             server: server.to_owned(),
             source_folder,
             target: target.to_owned(),
             folder,
             before,
             reply,
-        });
-        let Some(change) = changed.await.context("Discord isn't connected right now")? else {
-            return Ok(());
-        };
-        let result = self.api.set_user_settings(&change.patch).await;
-        if result.is_err() {
-            let _ = self.requests.send(Request::RestoreServerList(change));
-        }
-        result
+        })
+        .await
+    }
+
+    /// Creates a new server folder containing `server`.
+    pub async fn create_folder(
+        &self,
+        server: &str,
+        name: Option<String>,
+        color: Option<u32>,
+    ) -> Result<()> {
+        self.write_server_list_change(|reply| Request::CreateFolder {
+            server: server.to_owned(),
+            name,
+            color,
+            reply,
+        })
+        .await
+    }
+
+    /// Renames or recolors an existing server folder.
+    pub async fn edit_folder(
+        &self,
+        folder: &str,
+        name: Option<String>,
+        color: Option<u32>,
+    ) -> Result<()> {
+        self.write_server_list_change(|reply| Request::EditFolder {
+            folder: folder.to_owned(),
+            name,
+            color,
+            reply,
+        })
+        .await
+    }
+
+    /// Ungroups all servers in `folder` back into standalone servers.
+    pub async fn dissolve_folder(&self, folder: &str) -> Result<()> {
+        self.write_server_list_change(|reply| Request::DissolveFolder {
+            folder: folder.to_owned(),
+            reply,
+        })
+        .await
+    }
+
+    /// Removes `server` from its enclosing folder.
+    pub async fn remove_from_folder(&self, server: &str) -> Result<()> {
+        self.write_server_list_change(|reply| Request::RemoveFromFolder {
+            server: server.to_owned(),
+            reply,
+        })
+        .await
     }
 
     /// Sets the status, `online`, `idle`, `dnd` or `invisible`, everywhere

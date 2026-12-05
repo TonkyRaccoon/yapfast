@@ -98,6 +98,55 @@ pub enum Artwork {
     Custom(RgbaImage),
 }
 
+const DEFAULT_PNG: &[u8] = include_bytes!("../assets/icons/app/icon.png");
+
+fn default_png() -> Option<&'static RgbaImage> {
+    static IMAGE: std::sync::OnceLock<Option<RgbaImage>> = std::sync::OnceLock::new();
+    IMAGE
+        .get_or_init(|| {
+            image::load_from_memory_with_format(DEFAULT_PNG, ImageFormat::Png)
+                .ok()
+                .map(image::DynamicImage::into_rgba8)
+        })
+        .as_ref()
+}
+
+pub fn default_image(size: u32) -> Option<RgbaImage> {
+    Some(scale(default_png()?, size))
+}
+
+fn tint_image(base: &RgbaImage, accent: u32) -> RgbaImage {
+    let [ar, ag, ab] = [((accent >> 16) & 0xff) as f32, ((accent >> 8) & 0xff) as f32, (accent & 0xff) as f32];
+    let mut out = base.clone();
+    for pixel in out.pixels_mut() {
+        let a = pixel[3];
+        if a == 0 {
+            continue;
+        }
+        let lum = (0.299 * f32::from(pixel[0]) + 0.587 * f32::from(pixel[1]) + 0.114 * f32::from(pixel[2])) / 255.0;
+        let mix = |base_c: u8, accent_c: f32| -> u8 {
+            ((f32::from(base_c) * 0.55 + accent_c * lum * 0.45).round()).clamp(0.0, 255.0) as u8
+        };
+        pixel[0] = mix(pixel[0], ar);
+        pixel[1] = mix(pixel[1], ag);
+        pixel[2] = mix(pixel[2], ab);
+    }
+    out
+}
+
+fn overlay_unread(pixels: &mut RgbaImage, size: u32) {
+    if let Some(badge) = rasterize(
+        br##"<svg xmlns="http://www.w3.org/2000/svg" width="78" height="78">
+            <circle cx="61" cy="61" r="16" fill="#202126"/>
+            <circle cx="61" cy="61" r="12" fill="#f0545e"/>
+        </svg>"##,
+        size,
+    ) && let Some(badge) = RgbaImage::from_raw(badge.width, badge.height, badge.pixels)
+    {
+        imageops::overlay(pixels, &badge, 0, 0);
+    }
+}
+
 impl Artwork {
     pub fn load(root: &Path, target: IconTarget, choice: &IconChoice) -> Self {
         match choice {
@@ -121,54 +170,25 @@ impl Artwork {
 
     #[cfg(any(target_os = "linux", windows))]
     pub fn window(&self, size: u32) -> Option<Rgba> {
-        let svg = include_str!("../assets/icons/app/icon.svg");
         match self {
-            Self::Default => rasterize(svg.as_bytes(), size),
+            Self::Default => Some(rgba(default_image(size)?)),
             Self::Theme(theme) => {
-                let svg = svg
-                    .replace("#ffbf47", &format!("#{:06x}", theme.accent.rgb_part()))
-                    .replace("#1d1607", &format!("#{:06x}", theme.on_accent.rgb_part()));
-                rasterize(svg.as_bytes(), size)
+                Some(rgba(scale(&tint_image(default_png()?, theme.accent.rgb_part()), size)))
             }
             Self::Custom(image) => Some(rgba(scale(image, size))),
         }
     }
 
     pub fn tray(&self, size: u32, unread: bool) -> Option<Rgba> {
-        let accent = match self {
-            Self::Default => 0xffbf47,
-            Self::Theme(theme) => theme.accent.rgb_part(),
-            Self::Custom(image) => {
-                let mut pixels = scale(image, size);
-                if unread {
-                    let badge = rasterize(
-                        br##"<svg xmlns="http://www.w3.org/2000/svg" width="78" height="78">
-                            <circle cx="61" cy="61" r="16" fill="#202126"/>
-                            <circle cx="61" cy="61" r="12" fill="#f0545e"/>
-                        </svg>"##,
-                        size,
-                    )?;
-                    let badge = RgbaImage::from_raw(badge.width, badge.height, badge.pixels)?;
-                    imageops::overlay(&mut pixels, &badge, 0, 0);
-                }
-                return Some(rgba(pixels));
-            }
+        let mut pixels = match self {
+            Self::Default => default_image(size)?,
+            Self::Theme(theme) => scale(&tint_image(default_png()?, theme.accent.rgb_part()), size),
+            Self::Custom(image) => scale(image, size),
         };
-        let mut svg = include_str!("../assets/icons/ui/logo.svg").replacen(
-            r##"fill="#fff" mask"##,
-            &format!("fill=\"#{accent:06x}\" mask"),
-            1,
-        );
         if unread {
-            svg = svg
-                .replacen("</mask>", r#"<circle cx="74" cy="74" r="21" /></mask>"#, 1)
-                .replacen(
-                    "</svg>",
-                    r##"<circle cx="74" cy="74" r="15" fill="#f0545e" /></svg>"##,
-                    1,
-                );
+            overlay_unread(&mut pixels, size);
         }
-        rasterize(svg.as_bytes(), size)
+        Some(rgba(pixels))
     }
 }
 

@@ -89,14 +89,10 @@ impl Tray {
     }
 }
 
-/// Yapfast's logo with the Windows taskbar count cut into its corner.
+/// Yap Energy's logo with the Windows taskbar unread count overlaid on its corner.
 #[cfg(windows)]
 pub(crate) fn taskbar_badge(size: u32, count: u8) -> Option<crate::icon::Rgba> {
-    let svg = include_str!("../assets/icons/ui/logo.svg").replacen(
-        r##"fill="#fff" mask"##,
-        r##"fill="#ffbf47" mask"##,
-        1,
-    );
+    let mut base = crate::icon::default_image(size)?;
     // Stroked digits stay readable at small sizes and need no font.
     const DIGITS: [&str; 9] = [
         "M2 4L7 0V16M3 16H11",
@@ -115,13 +111,23 @@ pub(crate) fn taskbar_badge(size: u32, count: u8) -> Option<crate::icon::Rgba> {
     } else {
         (57, 66.5, "")
     };
-    let badge = format!(
-        r#"<rect x="{left}" y="12" width="{}" height="31" rx="15.5""#,
-        90 - left
+    let width = 90 - left;
+    let badge_svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="12 12 78 78"><rect x="{left}" y="12" width="{width}" height="31" rx="15.5" fill="#202126"/><rect x="{}" y="14" width="{}" height="27" rx="13.5" fill="#d12c43"/><path transform="translate({x} 18) scale(1.18)" d="{digit}{plus}" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"##,
+        left + 2,
+        width - 4
     );
-    let svg = svg.replacen("</mask>", &format!(r##"{badge} stroke="#000" stroke-width="6"/></mask>"##), 1)
-        .replacen("</svg>", &format!(r##"{badge} fill="#d12c43"/><path transform="translate({x} 18) scale(1.18)" d="{digit}{plus}" fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>"##), 1);
-    crate::icon::rasterize(svg.as_bytes(), size)
+    if let Some(badge) = crate::icon::rasterize(badge_svg.as_bytes(), size)
+        && let Some(badge) = image::RgbaImage::from_raw(badge.width, badge.height, badge.pixels)
+    {
+        image::imageops::overlay(&mut base, &badge, 0, 0);
+    }
+    let (width, height) = base.dimensions();
+    Some(crate::icon::Rgba {
+        width,
+        height,
+        pixels: base.into_raw(),
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -222,7 +228,7 @@ mod linux {
             Ok(handle) => handle,
             Err(error) => {
                 online.store(false, Ordering::Relaxed);
-                tracing::info!(%error, "no tray icon; closing the window quits Yapfast");
+                tracing::info!(%error, "no tray icon; closing the window quits Yap Energy");
                 return;
             }
         };
@@ -266,7 +272,7 @@ mod linux {
         }
 
         fn title(&self) -> String {
-            "Yapfast".into()
+            "Yap Energy".into()
         }
 
         fn category(&self) -> ksni::Category {
@@ -279,7 +285,7 @@ mod linux {
 
         fn tool_tip(&self) -> ksni::ToolTip {
             ksni::ToolTip {
-                title: "Yapfast".into(),
+                title: "Yap Energy".into(),
                 description: if self.shown.unread {
                     "Unread messages".into()
                 } else {
@@ -302,13 +308,13 @@ mod linux {
                 }
                 .into()
             };
-            let mut menu = vec![item("Open Yapfast", Choice::Open)];
+            let mut menu = vec![item("Open Yap Energy", Choice::Open)];
             if self.shown.call {
                 menu.push(item("Disconnect", Choice::Disconnect));
             }
             menu.push(MenuItem::Separator);
             menu.push(item("Check for updates", Choice::CheckForUpdates));
-            menu.push(item("Restart Yapfast", Choice::Restart));
+            menu.push(item("Restart Yap Energy", Choice::Restart));
             menu.push(MenuItem::Separator);
             menu.push(item("Quit", Choice::Quit));
             menu
@@ -412,7 +418,7 @@ mod windows {
                 let window = CreateWindowExW(
                     0,
                     w!("YapfastTray"),
-                    w!("Open Yapfast"),
+                    w!("Open Yap Energy"),
                     WS_OVERLAPPED,
                     0,
                     0,
@@ -437,12 +443,12 @@ mod windows {
                     hIcon: icons[0].0,
                     ..std::mem::zeroed()
                 };
-                for (place, unit) in data.szTip.iter_mut().zip("Yapfast".encode_utf16()) {
+                for (place, unit) in data.szTip.iter_mut().zip("Yap Energy".encode_utf16()) {
                     *place = unit;
                 }
                 let added = notify(NIM_ADD, &data);
                 if !added {
-                    tracing::info!("no notification area; closing the window quits Yapfast");
+                    tracing::info!("no notification area; closing the window quits Yap Energy");
                 }
                 ICON.set(Some(Icon {
                     data,
@@ -572,13 +578,13 @@ mod windows {
                     ..std::mem::zeroed()
                 },
             );
-            AppendMenuW(menu, MF_STRING, OPEN, w!("Open Yapfast"));
+            AppendMenuW(menu, MF_STRING, OPEN, w!("Open Yap Energy"));
             if call {
                 AppendMenuW(menu, MF_STRING, DISCONNECT, w!("Disconnect"));
             }
             AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
             AppendMenuW(menu, MF_STRING, CHECK_FOR_UPDATES, w!("Check for updates"));
-            AppendMenuW(menu, MF_STRING, RESTART, w!("Restart Yapfast"));
+            AppendMenuW(menu, MF_STRING, RESTART, w!("Restart Yap Energy"));
             AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
             AppendMenuW(menu, MF_STRING, QUIT, w!("Quit"));
             SetMenuDefaultItem(menu, OPEN as u32, 0);

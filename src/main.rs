@@ -167,7 +167,7 @@ fn main() -> Result<()> {
         [argument] if argument == "--smoke-test" => {
             runtime.block_on(runtime.spawn(yapfast_core::check_build()))?;
             println!(
-                "Yapfast {}: Tokio, LiveKit{}{} build check passed.",
+                "Yap Energy {}: Tokio, LiveKit{}{} build check passed.",
                 env!("CARGO_PKG_VERSION"),
                 if cfg!(feature = "matrix") {
                     ", Matrix SDK, MatrixRTC"
@@ -238,11 +238,11 @@ fn data_directory(arguments: &[String]) -> Option<std::path::PathBuf> {
 /// in this build's window.
 fn help() -> String {
     let window = if cfg!(feature = "desktop") {
-        "Without arguments, opens Yapfast's window and restores a saved session.\n\
+        "Without arguments, opens Yap Energy's window and restores a saved session.\n\
          --renderer selects tiny-skia (software) or wgpu (gpu) for this start, over the setting.\n\
-         If wgpu fails to start, Yapfast restarts with tiny-skia.\n\
+         If wgpu fails to start, Yap Energy restarts with tiny-skia.\n\
          --background starts in the system tray with a saved session.\n\
-         LINK opens a Discord server, channel, message, profile or invite link in Yapfast.\n\
+         LINK opens a Discord server, channel, message, profile or invite link in Yap Energy.\n\
          --release-discord-links gives discord:// links back to the app that had them, as uninstalling does.\n"
     } else {
         "This build has no window; only the commands below that need none run.\n"
@@ -268,7 +268,7 @@ fn help() -> String {
          \n\
          {window}\
          --theme-dev FOLDER shows the theme in FOLDER and shows it again each time a file in it is saved.\n\
-         --default-theme starts in the default look, keeping the theme chosen; Ctrl+Shift+T turns a theme off while Yapfast runs.\n\
+         --default-theme starts in the default look, keeping the theme chosen; Ctrl+Shift+T turns a theme off while Yap Energy runs.\n\
          --preview opens local sample conversations without connecting to Matrix.\n\
          --smoke-test checks the linked stack without signing in or opening audio devices.\n\
          --version prints which build this is: its version, whether it is a stable release, a nightly or a development build, and its commit.\n\
@@ -367,7 +367,7 @@ fn finish_update(prepared: update::install::Prepared, arguments: &[String]) -> R
 /// [`Start::restart_arguments`].
 #[cfg(feature = "desktop")]
 fn relaunch(arguments: &[String], gpu_failure: Option<&str>, link: Option<&str>) -> Result<()> {
-    let program = std::env::current_exe().context("could not find Yapfast to restart it")?;
+    let program = std::env::current_exe().context("could not find Yap Energy to restart it")?;
     relaunch_program(&program, arguments, gpu_failure, link)
 }
 

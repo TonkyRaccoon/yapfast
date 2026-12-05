@@ -192,14 +192,14 @@ pub fn target_for(
                 .to_path_buf();
             let folder = current.parent().ok_or("The AppImage has no folder.")?;
             if !writable(folder) {
-                return Err("Yapfast can't write to the AppImage's folder.".into());
+                return Err("Yap Energy can't write to the AppImage's folder.".into());
             }
             Ok(Target::AppImage { asset, current })
         }
         _ => {
-            let folder = program.parent().ok_or("Yapfast has no folder.")?;
+            let folder = program.parent().ok_or("Yap Energy has no folder.")?;
             if !writable(folder) {
-                return Err("Yapfast can't write to its own folder.".into());
+                return Err("Yap Energy can't write to its own folder.".into());
             }
             Ok(Target::Installer {
                 asset,

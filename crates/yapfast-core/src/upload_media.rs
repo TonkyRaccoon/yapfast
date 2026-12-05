@@ -35,7 +35,7 @@ pub async fn prepare_upload(file: &OutgoingFile) -> Result<(String, Vec<u8>), St
     let file = file.clone();
     tokio::task::spawn_blocking(move || prepare_upload_blocking(&file))
         .await
-        .map_err(|_| "Yapfast could not prepare that file.".to_owned())?
+        .map_err(|_| "Yap Energy could not prepare that file.".to_owned())?
 }
 
 /// Synchronous worker for [`prepare_upload`].
@@ -49,7 +49,7 @@ pub fn prepare_upload_blocking(file: &OutgoingFile) -> Result<(String, Vec<u8>),
         file.name.clone()
     };
     let mut bytes =
-        std::fs::read(&file.path).map_err(|_| format!("Yapfast could not read {name}."))?;
+        std::fs::read(&file.path).map_err(|_| format!("Yap Energy could not read {name}."))?;
     let ext = Path::new(&name)
         .extension()
         .and_then(|ext| ext.to_str())
@@ -248,7 +248,7 @@ fn strip_webp(bytes: Vec<u8>) -> Vec<u8> {
 
 fn compress_to_limit(name: &str, bytes: &[u8], limit: u64) -> Result<(String, Vec<u8>), String> {
     let img = image::load_from_memory(bytes)
-        .map_err(|_| format!("Yapfast could not decode {name} for compression."))?;
+        .map_err(|_| format!("Yap Energy could not decode {name} for compression."))?;
     let alpha = image_has_alpha(&img);
     let max_side = img.width().max(img.height());
 

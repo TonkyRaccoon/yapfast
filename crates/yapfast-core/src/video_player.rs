@@ -405,7 +405,7 @@ pub fn play(
         })
         .flatten();
     if audio && speaker.is_none() {
-        anyhow::bail!("Yapfast couldn't open the speakers.");
+        anyhow::bail!("Yap Energy couldn't open the speakers.");
     }
     let decoder = {
         let shared = shared.clone();
@@ -618,9 +618,9 @@ fn decode(download: Download, sound: bool, audio: bool, shared: &Shared) {
         let mut state = shared.lock();
         if !state.stop {
             state.failed = Some(if audio {
-                "Yapfast can't play this file.".into()
+                "Yap Energy can't play this file.".into()
             } else {
-                "Yapfast can't play this video.".into()
+                "Yap Energy can't play this video.".into()
             });
         }
         return;

@@ -484,7 +484,7 @@ mod tests {
         assert!(broadcast(Ok(signal(None))).is_some());
         assert!(
             broadcast(Ok(signal(Some(":1.7")))).is_none(),
-            "sent to Yapfast alone"
+            "sent to Yap Energy alone"
         );
     }
 

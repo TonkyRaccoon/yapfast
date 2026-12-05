@@ -789,7 +789,7 @@ impl OpenChannel {
                      compress_to,
                  }| {
                     let metadata =
-                        std::fs::metadata(&path).map_err(|_| "Yapfast could not read a file.")?;
+                        std::fs::metadata(&path).map_err(|_| "Yap Energy could not read a file.")?;
                     let original = path
                         .file_name()
                         .map(|name| name.to_string_lossy().into_owned())
@@ -1540,7 +1540,7 @@ impl OpenChannel {
             let picture = discord
                 .download_now(&url, MAX_PREVIEW_DOWNLOAD_BYTES)
                 .await
-                .map_err(|_| "Yapfast couldn't copy this picture. Save it instead.");
+                .map_err(|_| "Yap Energy couldn't copy this picture. Save it instead.");
             let _ = done.send(Done::Copied { room, picture });
         });
     }
@@ -1586,7 +1586,7 @@ impl OpenChannel {
                 .ok()
                 .flatten()
                 .map(Arc::new)
-                .ok_or("Yapfast can't show this image. Save it to open it elsewhere."),
+                .ok_or("Yap Energy can't show this image. Save it to open it elsewhere."),
                 Err(error) => {
                     // The address stays out of the log: it names the attachment.
                     let status = error
@@ -1597,7 +1597,7 @@ impl OpenChannel {
                     Err(if stalled {
                         "Discord stopped sending this image. Try again."
                     } else {
-                        "Yapfast couldn't download this image from Discord. Try again."
+                        "Yap Energy couldn't download this image from Discord. Try again."
                     })
                 }
             };

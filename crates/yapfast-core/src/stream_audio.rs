@@ -62,7 +62,7 @@ pub use player::Player;
 /// one playing a watched stream, and Discord's own client and those built
 /// on it.
 fn is_discord_client(name: &str) -> bool {
-    if name == "Yapfast" {
+    if name == "Yap Energy" || name == "Yapfast" {
         return true;
     }
     let name = name.to_lowercase();
@@ -449,6 +449,7 @@ mod tests {
     #[test]
     fn leaves_out_other_discord_clients() {
         for client in [
+            "Yap Energy",
             "Yapfast",
             "Discord",
             "DiscordCanary",

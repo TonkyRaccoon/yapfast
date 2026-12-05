@@ -563,9 +563,9 @@ fn a_sound_file_plays_in_its_card() {
     );
     app.playback.clip_volume = 0;
     change(&mut app, |state| {
-        state.video = Some(playing(None, Some("Yapfast can't play this file.")));
+        state.video = Some(playing(None, Some("Yap Energy can't play this file.")));
     });
-    assert!(shows(&app, "Yapfast can't play this file."));
+    assert!(shows(&app, "Yap Energy can't play this file."));
 }
 
 /// Sam's message with a 40 s video, playing full screen, out of the

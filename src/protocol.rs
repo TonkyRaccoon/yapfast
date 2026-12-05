@@ -89,7 +89,7 @@ mod windows {
     const YAPFAST_COMMAND: &str = r"Software\Classes\yapfast\shell\open\command";
     const YAPFAST_ICON: &str = r"Software\Classes\yapfast\DefaultIcon";
     const COMMAND: &str = r"Software\Classes\discord\shell\open\command";
-    const BACKUP: &str = r"Software\Yapfast\DiscordProtocol";
+    const BACKUP: &str = r"Software\Yap Energy\DiscordProtocol";
     const PREVIOUS_COMMAND: &str = "PreviousCommand";
     const HAD_COMMAND: &str = "HadCommand";
     const HAD_URL_PROTOCOL: &str = "HadUrlProtocol";
@@ -170,12 +170,12 @@ mod windows {
     /// Registers Yapfast's own scheme for this copy, as the installer
     /// does, so a portable copy can be handed `yapfast:` links too.
     fn register_yapfast(root: &Path, ours: &str) -> io::Result<()> {
-        set_string(YAPFAST_PROTOCOL, None, "URL:Yapfast Protocol")?;
+        set_string(YAPFAST_PROTOCOL, None, "URL:Yap Energy Protocol")?;
         set_string(YAPFAST_PROTOCOL, Some("URL Protocol"), "")?;
         let program = super::command(root)?
             .into_iter()
             .next()
-            .ok_or_else(|| io::Error::other("Yapfast's own path is unavailable"))?;
+            .ok_or_else(|| io::Error::other("Yap Energy's own path is unavailable"))?;
         set_string(
             YAPFAST_ICON,
             None,
@@ -389,7 +389,7 @@ mod linux {
         if enabled {
             desktop_entry::install();
             if !desktop_exists() {
-                return Err(io::Error::other("Yapfast's desktop entry isn't installed"));
+                return Err(io::Error::other("Yap Energy's desktop entry isn't installed"));
             }
         }
         apply(&list, &root.join(PREVIOUS), enabled)

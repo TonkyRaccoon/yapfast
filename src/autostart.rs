@@ -13,7 +13,7 @@ pub const SUPPORTED: bool = cfg!(any(target_os = "linux", windows));
 /// The name the entry goes by: the Run key's value, and the Inno Setup
 /// installer's, which writes the same one.
 #[cfg(windows)]
-const NAME: &str = "Yapfast";
+const NAME: &str = "Yap Energy";
 
 /// How Yapfast starts when the person signs in.
 pub fn mode() -> Autostart {
@@ -208,8 +208,8 @@ mod linux {
             .map(|argument| desktop_entry::quoted(argument))
             .collect();
         let text = format!(
-            "[Desktop Entry]\nType=Application\nName=Yapfast\n\
-             Comment=Starts Yapfast when you sign in\n\
+            "[Desktop Entry]\nType=Application\nName=Yap Energy\n\
+             Comment=Starts Yap Energy when you sign in\n\
              Exec={}\nIcon={}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n",
             exec.join(" "),
             crate::icon::APP_ID,
@@ -226,7 +226,7 @@ mod linux {
             let config = tempfile::tempdir().unwrap();
             assert_eq!(entry_mode(config.path()), Autostart::Off);
             let command = [
-                "/opt/Yapfast Builds/yapfast".to_owned(),
+                "/opt/Yap Energy Builds/yapfast".to_owned(),
                 "--background".to_owned(),
                 "--data-dir".to_owned(),
                 "/home/a/100% $data".to_owned(),
@@ -235,9 +235,9 @@ mod linux {
             assert_eq!(entry_mode(config.path()), Autostart::Tray);
             let text = std::fs::read_to_string(entry(config.path())).unwrap();
             assert!(text.contains(
-                r#"Exec="/opt/Yapfast Builds/yapfast" --background --data-dir "/home/a/100%% \$data""#
+                r#"Exec="/opt/Yap Energy Builds/yapfast" --background --data-dir "/home/a/100%% \$data""#
             ));
-            assert!(text.contains("Name=Yapfast\n"));
+            assert!(text.contains("Name=Yap Energy\n"));
         }
 
         #[test]
@@ -475,7 +475,7 @@ mod tests {
             Autostart::Tray,
         );
         assert_eq!(
-            command_mode(r#""/opt/Yapfast \"local\"/yapfast" --background --data-dir /tmp/data"#),
+            command_mode(r#""/opt/Yap Energy \"local\"/yapfast" --background --data-dir /tmp/data"#),
             Autostart::Tray,
         );
         assert_eq!(

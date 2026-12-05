@@ -1476,6 +1476,33 @@ impl<'a> crate::ctx::Ctx<'a> {
     }
 }
 
+const APP_LOGO_PNG: &[u8] = include_bytes!("../../../assets/icons/app/icon.png");
+
+/// Cached handle to the default Yap Energy emblem decoded at up to 2× `size`
+/// for HiDPI crispness.
+pub(crate) fn app_logo_handle(size: u32) -> Option<Handle> {
+    thread_local! {
+        static CACHE: RefCell<HashMap<(u32, bool), Option<Handle>>> = RefCell::default();
+    }
+    let gpu = crate::renderer::gpu();
+    CACHE.with(|cache| {
+        cache
+            .borrow_mut()
+            .entry((size, gpu))
+            .or_insert_with(|| {
+                let target = size.saturating_mul(2).clamp(1, 256);
+                let picture = yapfast_core::chat::decode_picture(APP_LOGO_PNG, target, target)?;
+                Some(shared(&Arc::new(picture)))
+            })
+            .clone()
+    })
+}
+
+/// Default Yap Energy application emblem as a `size` × `size` widget picture.
+pub(crate) fn app_logo(size: u32) -> Option<Pic> {
+    Some(Pic::square(app_logo_handle(size)?, size as f32))
+}
+
 #[cfg(test)]
 mod tests {
     use std::{sync::Arc, time::Instant};

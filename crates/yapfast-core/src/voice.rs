@@ -554,7 +554,7 @@ impl Controller {
                     Err(_) => {
                         states.send_modify(|state| {
                             state.error = Some(
-                                "Could not start voice. Restart Yapfast and try again.".into(),
+                                "Could not start voice. Restart Yap Energy and try again.".into(),
                             );
                         });
                     }
@@ -721,7 +721,7 @@ async fn join(
         .await;
     #[cfg(not(feature = "matrix"))]
     Err(anyhow::anyhow!(
-        "This build of Yapfast has no Matrix voice."
+        "This build of Yap Energy has no Matrix voice."
     ))
 }
 

@@ -401,7 +401,7 @@ pub fn command(
             None => {
                 let _ = events.send(Event::RoomError {
                     room: room.clone(),
-                    message: "Yapfast couldn't find that message.".into(),
+                    message: "Yap Energy couldn't find that message.".into(),
                 });
                 let _ = events.send(Event::HistoryLoaded {
                     room,

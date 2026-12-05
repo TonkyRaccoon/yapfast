@@ -1629,6 +1629,16 @@ impl<'a> View<'a> {
         .into()
     }
 
+    fn tile_glyph(self, icon: Icon, size: u32, ink: Color) -> crate::widgets::Pic {
+        if icon == Icon::Logo
+            && !self.cx.look.icons.has_replacement(Icon::Logo)
+            && let Some(logo) = crate::pictures::app_logo(size.max(30))
+        {
+            return logo;
+        }
+        self.cx.look.glyph(icon, size, ink)
+    }
+
     /// A tile with one of the icons on the raised ground, in the accent;
     /// lit, on the accent.
     fn glyph_tile(self, icon: Icon, lit: bool) -> Element<'a, Message> {
@@ -1654,7 +1664,7 @@ impl<'a> View<'a> {
             };
             let ground = theme.raised;
             return crate::theme_art::card_ground(
-                self.cx.look.glyph(icon, 24, ink).boxed(Length::Fill).into(),
+                self.tile_glyph(icon, 24, ink).boxed(Length::Fill).into(),
                 Some(ground),
                 iced::Shadow::default(),
                 self.lean(""),
@@ -1690,9 +1700,7 @@ impl<'a> View<'a> {
         // A gel theme's home and action tiles are gel buttons too.
         if crate::theme_art::has_gel(self.cx) {
             let face = self
-                .cx
-                .look
-                .glyph(icon, 24, ink)
+                .tile_glyph(icon, 24, ink)
                 .boxed(Length::Fill)
                 .width(width)
                 .height(height);
@@ -1717,9 +1725,7 @@ impl<'a> View<'a> {
         } else {
             theme.surface_paint("raised")
         };
-        self.cx
-            .look
-            .glyph(icon, 24, ink)
+        self.tile_glyph(icon, 24, ink)
             .boxed(Length::Fill)
             .width(width)
             .height(height)

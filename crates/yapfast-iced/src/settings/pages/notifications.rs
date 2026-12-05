@@ -31,7 +31,7 @@ impl<'a> Page<'a> {
                 Some(pref(Pref::Notifications(!on))),
             )
             .description(format!(
-                "For new messages while Yapfast isn't in front. {rules} which: usually DMs and mentions. Clicking one opens the conversation."
+                "For new messages while Yap Energy isn't in front. {rules} which: usually DMs and mentions. Clicking one opens the conversation."
             ))
             .view(self.cx.look),
             switch(
@@ -48,7 +48,7 @@ impl<'a> Page<'a> {
         if cfg!(windows) {
             parts.push(self.flip(
                 "Flash the taskbar",
-                "With a notification, until you come back to Yapfast. The window's title counts mentions and DMs waiting either way.",
+                "With a notification, until you come back to Yap Energy. The window's title counts mentions and DMs waiting either way.",
                 prefs.flash_taskbar.unwrap_or(true),
                 Pref::FlashTaskbar,
             ));

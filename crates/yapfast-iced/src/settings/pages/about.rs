@@ -16,11 +16,9 @@ use crate::{
 };
 
 /// About's links.
-pub(super) const WEBSITE: &str = "https://yapfast.com";
+pub(super) const GITHUB: &str = "https://github.com/TonkyRaccoon/yapfast";
 
-pub(super) const GITHUB: &str = "https://github.com/yapfast/yapfast";
-
-pub(super) const DISCORD: &str = "https://yapfast.com/discord-invite";
+pub(super) const UPSTREAM: &str = "https://github.com/yapfast/yapfast";
 
 impl<'a> Page<'a> {
     pub(in crate::settings) fn about_page(self) -> Element<'a, Message> {
@@ -97,20 +95,30 @@ impl<'a> Page<'a> {
         );
         parts.push(form::heading(theme, "LINKS"));
         let ink = crate::theme::rgb(theme.text);
-        let link = |label, icon, page| -> Element<'a, Message> {
+        let logo_handle = if !self.cx.look.icons.has_replacement(Icon::Logo)
+            && let Some(handle) = crate::pictures::app_logo_handle(18)
+        {
+            handle
+        } else {
+            self.cx.look.icon(Icon::Logo, 18, ink)
+        };
+        let link = |label, handle, page| -> Element<'a, Message> {
             action(
                 theme,
                 label,
                 Kind::Plain,
                 Some(account_message(AccountEvent::Open(page))),
             )
-            .icon(self.cx.look.icon(icon, 18, ink))
+            .icon(handle)
             .into()
         };
         parts.push(form::buttons([
-            link("Website", Icon::Logo, WEBSITE),
-            link("GitHub", Icon::GitHub, GITHUB),
-            link("Discord", Icon::Discord, DISCORD),
+            link("Yap Energy", logo_handle, GITHUB),
+            link(
+                "Based on Yapfast",
+                self.cx.look.icon(Icon::GitHub, 18, ink),
+                UPSTREAM,
+            ),
         ]));
         form::page(parts)
     }

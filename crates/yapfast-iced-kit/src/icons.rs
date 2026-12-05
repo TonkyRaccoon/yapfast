@@ -146,6 +146,12 @@ impl Icons {
         handle
     }
 
+    /// Whether the active pack overrides `icon`.
+    pub fn has_replacement(&self, icon: Icon) -> bool {
+        icon.name()
+            .is_some_and(|name| self.replacements.contains_key(name.as_ref()))
+    }
+
     /// Lets go of every icon drawn: the window went, or the theme changed.
     pub fn forget(&self) {
         self.drawn.borrow_mut().clear();

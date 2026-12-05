@@ -6891,7 +6891,7 @@ mod tests {
     fn reply_snippets_are_the_first_line_without_markdown() {
         assert_eq!(
             plain_snippet(
-                "Welcome to **Yapfast**, with `code` and a [link](https://matrix.org)\nsecond line"
+                "Welcome to **Yap Energy**, with `code` and a [link](https://matrix.org)\nsecond line"
             ),
             "Welcome to Yap Energy, with code and a link"
         );

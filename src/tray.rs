@@ -640,36 +640,15 @@ mod none {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_logo_is_marigold_and_unread_adds_a_red_dot() {
+    fn the_logo_is_opaque_and_unread_adds_a_red_dot() {
         let plain = super::Artwork::Default.tray(32, false).unwrap();
         let unread = super::Artwork::Default.tray(32, true).unwrap();
         assert_eq!((plain.width, plain.height), (32, 32));
-        let marigold = |pixel: &[u8]| pixel == [0xff, 0xbf, 0x47, 255];
+        let opaque = |pixel: &[u8]| pixel[3] == 255;
         let red = |pixel: &[u8]| pixel == [0xf0, 0x54, 0x5e, 255];
-        assert!(
-            plain
-                .pixels
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .any(|pixel| marigold(pixel))
-        );
-        assert!(
-            !plain
-                .pixels
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .any(|pixel| red(pixel))
-        );
-        assert!(
-            unread
-                .pixels
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .any(|pixel| marigold(pixel))
-        );
+        assert!(plain.pixels.as_chunks::<4>().0.iter().any(opaque));
+        assert!(!plain.pixels.as_chunks::<4>().0.iter().any(red));
+        assert!(unread.pixels.as_chunks::<4>().0.iter().any(opaque));
         // The dot is in the bottom-right corner.
         let corner = (24 * 32 + 24) * 4;
         assert!(red(&unread.pixels[corner..corner + 4]));

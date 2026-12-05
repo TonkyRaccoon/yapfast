@@ -692,7 +692,7 @@ fn randomize_filenames_renames_staged_and_manual_toggle_rotates_name() {
         index: 0,
         name: "SPOILER_my../report".into(),
     });
-    assert_eq!(app.state.staged()[0].name, "my___report.txt");
+    assert_eq!(app.state.staged()[0].name, "my__report.txt");
 
     let oversized = folder.path().join("huge.png");
     std::fs::File::create(&oversized)

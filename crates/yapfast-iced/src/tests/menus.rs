@@ -1026,7 +1026,7 @@ fn a_folded_lists_own_choices_open_level_with_their_row_in_a_menu_with_art() {
             });
         }
     });
-    let _ = crate::place_menus::open_place_menu(&mut app, FOLDER, Point::new(100.0, 100.0), false);
+    let _ = crate::place_menus::open_place_menu(&mut app, FOLDER, Point::new(100.0, 16.0), false);
     let servers_row = labels(&app)
         .iter()
         .position(|label| label == "Servers")

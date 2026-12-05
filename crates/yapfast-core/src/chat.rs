@@ -411,13 +411,18 @@ pub fn sanitize_upload_name(raw: &str, current: &str) -> Option<String> {
     let trimmed = raw
         .trim()
         .replace(['/', '\\', '\0'], "_")
+        .replace("..", "_")
         .trim_start_matches('.')
         .to_owned();
     let base = trimmed.strip_prefix("SPOILER_").unwrap_or(&trimmed).trim();
     if base.is_empty() {
         return None;
     }
-    if std::path::Path::new(base).extension().is_none()
+    let has_ext = std::path::Path::new(base)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| !ext.is_empty());
+    if !has_ext
         && let Some(ext) = std::path::Path::new(current)
             .extension()
             .and_then(|ext| ext.to_str())

@@ -4850,11 +4850,17 @@ impl Application {
                 vec![]
             }
             Action::PictureCacheMb(mb) => {
+                if self.state.preview {
+                    return vec![];
+                }
                 vec![Effect::Backend(Command::Discord(
                     DiscordCommand::PictureCacheMb(mb),
                 ))]
             }
             Action::ClearPictureCache => {
+                if self.state.preview {
+                    return vec![];
+                }
                 vec![Effect::Backend(Command::Discord(
                     DiscordCommand::ClearPictureCache,
                 ))]

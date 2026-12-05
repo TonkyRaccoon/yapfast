@@ -915,7 +915,7 @@ fn server_folders_can_be_created_edited_moved_and_dissolved() {
         color: Some(0x3498db),
         servers: vec!["10".into()],
     }];
-    app.apply(discord_event(Arc::new(snap)));
+    app.apply(discord_event(snap));
 
     let folder_choices = app.menu_choices("discord-folder:77");
     assert!(folder_choices.contains(&MenuChoice::FolderSettings));

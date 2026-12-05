@@ -84,8 +84,8 @@ pub use oauth::OAuthDialog;
 pub use onboarding::OnboardingScreen;
 pub use place_search::Place;
 pub use places::{
-    ChannelAsk, ChannelDialog, INVITE_AGES, INVITE_USES, InviteDialog, LeaveDialog, ListedCategory,
-    SLOWMODES, ServerPrivacyDialog,
+    ChannelAsk, ChannelDialog, FolderDialog, INVITE_AGES, INVITE_USES, InviteDialog, LeaveDialog,
+    ListedCategory, SLOWMODES, ServerPrivacyDialog,
 };
 pub use polls::{
     ANSWER_LIMIT, DraftAnswer, POLL_ANSWERS, POLL_HOURS, PollDraft, PollEdit, QUESTION_LIMIT,

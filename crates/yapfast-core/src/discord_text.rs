@@ -625,9 +625,8 @@ impl Chat {
 }
 
 fn retry_delay(attempts: u8) -> Duration {
-    let secs = 2u64
-        .saturating_shl(u32::from(attempts.saturating_sub(1)))
-        .min(30);
+    let shift = u32::from(attempts.saturating_sub(1).min(4));
+    let secs = (2u64 << shift).min(30);
     Duration::from_secs(secs)
 }
 

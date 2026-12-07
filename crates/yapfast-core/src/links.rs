@@ -216,9 +216,8 @@ pub fn openable(link: &str) -> bool {
     !authority.is_empty()
         && !authority.contains('@')
         && !authority.contains('\\')
-        && !link
-            .chars()
-            .any(|c| c.is_control() || c.is_whitespace() || hidden(c))
+        && !authority.chars().any(char::is_whitespace)
+        && !link.chars().any(|c| c.is_control() || hidden(c))
 }
 
 /// Unicode's format characters that matter in a link: zero-width ones,
@@ -492,7 +491,8 @@ mod tests {
         assert!(!openable("https://"));
         assert!(!openable("https://discord.com@evil.example/"));
         assert!(!openable("https://discord.com\\@evil.example/"));
-        assert!(!openable("https://example.com/hello world"));
+        assert!(!openable("https://evil example.com/"));
+        assert!(!openable("https://example.com/a\tb"));
         assert!(!openable(" https://example.com"));
         assert!(!openable("https://evil.example/\u{202e}moc.drocsid"));
         assert!(!openable("https://disc\u{200b}ord.com"));

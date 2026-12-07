@@ -10,7 +10,7 @@ use std::{
 
 /// Opens `page` in the default browser, and logs why if it couldn't.
 pub fn open(page: &str) {
-    if !yapfast_core::links::openable(page) {
+    if !yapfast_core::links::openable(page) || page.chars().any(char::is_whitespace) {
         tracing::warn!("refused to open a non-web or malformed link");
         return;
     }

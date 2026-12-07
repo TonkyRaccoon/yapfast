@@ -422,7 +422,7 @@ impl Settings {
             }
             Event::SavePreset => {
                 let saved = {
-                    let state = &cx.state().voice;
+                    let state = &cx.client.state().voice;
                     cx.layout
                         .voice
                         .save_preset(&root, &self.voice.preset_name, state)
@@ -435,7 +435,7 @@ impl Settings {
             }
             Event::ApplyPreset(index) => {
                 let chosen = {
-                    let state = &cx.state().voice;
+                    let state = &cx.client.state().voice;
                     cx.layout.voice.apply_preset(&root, index, state)
                 };
                 let Some((mic, speaker)) = chosen else {
@@ -657,7 +657,7 @@ impl<'a> Page<'a> {
         let settings = self.s;
         let theme = self.cx.look.theme;
         let voice = &self.cx.layout.voice;
-        let active = voice.active_preset(&self.cx.state().voice);
+        let active = voice.active_preset(&self.cx.state.voice);
         let name = settings.voice.preset_name.as_str();
         let save = (!name.trim().is_empty()).then(|| voice_message(Event::SavePreset));
         let mut group = vec![

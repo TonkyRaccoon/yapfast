@@ -786,18 +786,18 @@ impl Voice {
         if trimmed.is_empty() {
             return false;
         }
+        let preset = AudioPreset::capture(trimmed, self, state);
         if let Some(existing) = self
             .audio_presets
             .iter_mut()
-            .find(|preset| preset.name.eq_ignore_ascii_case(&trimmed))
+            .find(|existing| existing.name.eq_ignore_ascii_case(&preset.name))
         {
-            *existing = AudioPreset::capture(trimmed, self, state);
+            *existing = preset;
         } else {
             if self.audio_presets.len() >= MAX_AUDIO_PRESETS {
                 return false;
             }
-            self.audio_presets
-                .push(AudioPreset::capture(trimmed, self, state));
+            self.audio_presets.push(preset);
         }
         store(root, "audio_presets", &self.audio_presets);
         true

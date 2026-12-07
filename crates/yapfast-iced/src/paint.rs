@@ -471,13 +471,31 @@ pub fn emoji(system: &mut cosmic_text::FontSystem, emoji: &str, size: u32) -> Op
     Some(canvas)
 }
 
-/// The one glyph of the Twemoji font that draws `emoji`, if it has one.
-fn twemoji_glyph(
+/// Reusable buffer for probing whether Twemoji draws an emoji as one glyph.
+pub struct EmojiProbe {
+    buffer: cosmic_text::Buffer,
+}
+
+impl EmojiProbe {
+    /// Creates a probe backed by `system`.
+    pub fn new(system: &mut cosmic_text::FontSystem) -> Self {
+        Self {
+            buffer: cosmic_text::Buffer::new(system, cosmic_text::Metrics::new(16.0, 16.0)),
+        }
+    }
+
+    /// Whether Twemoji draws `emoji` as one picture, without drawing it.
+    pub fn has_emoji(&mut self, system: &mut cosmic_text::FontSystem, emoji: &str) -> bool {
+        twemoji_glyph_in(&mut self.buffer, system, emoji).is_some()
+    }
+}
+
+/// Shapes `emoji` in an existing `buffer` and returns Twemoji's single glyph.
+fn twemoji_glyph_in(
+    buffer: &mut cosmic_text::Buffer,
     system: &mut cosmic_text::FontSystem,
     emoji: &str,
-    size: f32,
 ) -> Option<cosmic_text::LayoutGlyph> {
-    let mut buffer = cosmic_text::Buffer::new(system, cosmic_text::Metrics::new(size, size));
     let attrs = cosmic_text::Attrs::new().family(cosmic_text::Family::Name(TWEMOJI));
     buffer.set_text(system, emoji, &attrs, cosmic_text::Shaping::Advanced, None);
     buffer.shape_until_scroll(system, false);
@@ -496,9 +514,14 @@ fn twemoji_glyph(
     twemoji.then_some(glyph)
 }
 
-/// Whether Twemoji draws `emoji` as one picture, without drawing it.
-pub fn has_emoji(system: &mut cosmic_text::FontSystem, emoji: &str) -> bool {
-    twemoji_glyph(system, emoji, 16.0).is_some()
+/// The one glyph of the Twemoji font that draws `emoji`, if it has one.
+fn twemoji_glyph(
+    system: &mut cosmic_text::FontSystem,
+    emoji: &str,
+    size: f32,
+) -> Option<cosmic_text::LayoutGlyph> {
+    let mut buffer = cosmic_text::Buffer::new(system, cosmic_text::Metrics::new(size, size));
+    twemoji_glyph_in(&mut buffer, system, emoji)
 }
 
 /// A display name painted whole in its style and handed to the renderer,
@@ -617,8 +640,9 @@ mod tests {
         let mut system = iced::advanced::graphics::text::font_system()
             .write()
             .expect("font system");
-        assert!(has_emoji(system.raw(), "1️⃣"));
-        assert!(!has_emoji(system.raw(), "1"));
+        let mut probe = EmojiProbe::new(system.raw());
+        assert!(probe.has_emoji(system.raw(), "1️⃣"));
+        assert!(!probe.has_emoji(system.raw(), "1"));
     }
 
     #[test]

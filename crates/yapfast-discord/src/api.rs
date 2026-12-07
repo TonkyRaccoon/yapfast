@@ -210,6 +210,16 @@ impl Refused {
     pub fn gone(&self) -> bool {
         matches!(self.0, StatusCode::NOT_FOUND | StatusCode::GONE)
     }
+
+    /// Whether retrying later could succeed (timeout, rate limit, or 5xx).
+    pub fn transient(&self) -> bool {
+        matches!(self.0.as_u16(), 408 | 429 | 500..=599)
+    }
+
+    /// Builds a refusal from an HTTP status code when valid.
+    pub fn from_u16(code: u16) -> Option<Self> {
+        StatusCode::from_u16(code).ok().map(Self)
+    }
 }
 
 /// Part of a file from [`Api::download_part`], its bytes as they arrive.
@@ -343,6 +353,20 @@ const DOWNLOADS: usize = 8;
 impl Api {
     pub fn new(token: String) -> Result<Self> {
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        let allow_http = client::test_server().is_some();
+        let redirect = reqwest::redirect::Policy::custom(move |attempt| {
+            let downgrade = attempt.url().scheme() != "https"
+                && (!allow_http
+                    || attempt
+                        .previous()
+                        .first()
+                        .is_some_and(|first| first.scheme() == "https"));
+            if attempt.previous().len() >= 10 || downgrade {
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        });
         let http = crate::net::with_proxy(Client::builder())
             .user_agent(client::user_agent())
             .cookie_provider(crate::cookies::jar())
@@ -352,6 +376,7 @@ impl Api {
             // request opens a new one rather than waiting on a lost one.
             .http2_keep_alive_interval(std::time::Duration::from_secs(10))
             .http2_keep_alive_timeout(std::time::Duration::from_secs(10))
+            .redirect(redirect)
             .build()
             .context("could not set up HTTPS")?;
         let base = match client::test_server() {

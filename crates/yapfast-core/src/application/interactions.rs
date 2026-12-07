@@ -774,7 +774,9 @@ impl Application {
             self.state.notice = Some("Choose the required number of options.".into());
             return vec![];
         }
-        let menu = self.state.select_menu.take().unwrap();
+        let Some(menu) = self.state.select_menu.take() else {
+            return vec![];
+        };
         if let Some(index) = menu.modal_field {
             if let Some(field) = self
                 .state

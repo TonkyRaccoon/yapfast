@@ -64,6 +64,26 @@ pub(super) fn segments(
     }
 }
 
+/// Matches a saved device id `chosen` against currently connected `devices`,
+/// falling back across default/communications prefixes when hardware ids shift.
+pub(crate) fn matching_device_id<'a>(
+    devices: &'a [voice::Device],
+    chosen: &str,
+) -> Option<(usize, &'a str)> {
+    devices
+        .iter()
+        .position(|device| device.id == chosen)
+        .or_else(|| {
+            let prefix = [DEFAULT_DEVICE, voice::NAMED_COMM]
+                .into_iter()
+                .find(|prefix| chosen.starts_with(prefix))?;
+            devices
+                .iter()
+                .position(|device| device.id.starts_with(prefix))
+        })
+        .map(|index| (index, devices[index].id.as_str()))
+}
+
 /// A device menu's rows and the chosen one's: without a choice, voice uses
 /// the system's default, listed first; a chosen device that isn't connected
 /// shows last, as not connected.
@@ -78,18 +98,12 @@ pub fn device_rows(
     let index = match chosen {
         None => (!devices.is_empty()).then_some(0),
         Some(chosen) => Some(
-            devices
-                .iter()
-                .position(|device| device.id == chosen)
-                .or_else(|| {
-                    let default = |id: &str| id.starts_with(DEFAULT_DEVICE);
-                    default(chosen)
-                        .then(|| devices.iter().position(|device| default(&device.id)))
-                        .flatten()
-                })
+            matching_device_id(devices, chosen)
+                .map(|(index, _)| index)
                 .unwrap_or_else(|| {
                     let name = chosen
-                        .strip_prefix(voice::NAMED)
+                        .strip_prefix(voice::NAMED_COMM)
+                        .or_else(|| chosen.strip_prefix(voice::NAMED))
                         .map_or_else(|| "Chosen device".to_owned(), device_label);
                     rows.push(format!("{name} (not connected)"));
                     rows.len() - 1
@@ -242,6 +256,26 @@ pub(super) fn device_menu<'a>(ctx: crate::ctx::Ctx<'a>, input: bool) -> Element<
                 }),
             );
         }
+    }
+    if !ctx.layout.voice.audio_presets.is_empty() {
+        let active = ctx.layout.voice.active_preset(voice);
+        let mut presets = column![heading(theme, "PRESETS", 0.0)].spacing(2);
+        for (index, preset) in ctx.layout.voice.audio_presets.iter().enumerate() {
+            let check = if active == Some(index) {
+                Check::Current
+            } else {
+                Check::None
+            };
+            presets = presets.push(crate::call::popups::popup_row(
+                ctx,
+                &preset.name,
+                None,
+                None,
+                check,
+                Some(Message::Call(Event::Preset(index))),
+            ));
+        }
+        menu = menu.push(separator(theme)).push(presets);
     }
     menu.push(separator(theme))
         .push(crate::call::popups::popup_row(

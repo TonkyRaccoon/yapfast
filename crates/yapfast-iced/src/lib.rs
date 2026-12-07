@@ -376,3 +376,20 @@ impl iced::Executor for Exec {
 }
 
 pub(crate) use yapfast_iced_kit::timer::after;
+
+/// Whether `haystack` contains the already-lowercased `needle_lower`, without
+/// allocating when both strings are ASCII.
+pub(crate) fn contains_lowercase(haystack: &str, needle_lower: &str) -> bool {
+    let needle = needle_lower.as_bytes();
+    if needle.is_empty() {
+        return true;
+    }
+    if haystack.is_ascii() && needle_lower.is_ascii() {
+        haystack
+            .as_bytes()
+            .windows(needle.len())
+            .any(|window| window.eq_ignore_ascii_case(needle))
+    } else {
+        haystack.to_lowercase().contains(needle_lower)
+    }
+}

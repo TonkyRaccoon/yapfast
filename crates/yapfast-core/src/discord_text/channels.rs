@@ -179,6 +179,35 @@ impl Channels {
         }
     }
 
+    /// Re-sends queued messages across open and recently visited channels.
+    pub(super) fn retry_waiting(
+        &mut self,
+        discord: &Discord,
+        done: &UnboundedSender<Done>,
+        events: &UnboundedSender<Event>,
+    ) {
+        for channel in self.open.iter_mut().chain(&mut self.aside) {
+            if channel.retry_waiting(discord, done) {
+                render::publish(channel, discord, done, events);
+            }
+        }
+        for channel in &mut self.recent {
+            channel.retry_waiting(discord, done);
+        }
+    }
+
+    /// Fewest attempts already made among messages still waiting to send.
+    pub(super) fn next_retry_attempts(&self) -> Option<u8> {
+        self.open
+            .iter()
+            .chain(&self.aside)
+            .chain(&self.recent)
+            .flat_map(|channel| &channel.pending)
+            .filter(|pending| pending.state == open_channel::PendingState::Waiting)
+            .map(|pending| pending.auto_retries)
+            .min()
+    }
+
     /// Puts the newest messages of the channels that changed on disk.
     pub(super) fn save(&mut self) {
         for channel in self

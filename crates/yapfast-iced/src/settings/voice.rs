@@ -73,6 +73,8 @@ pub struct Voice {
     /// Entrance sounds: the server chosen ("All servers" first), and the
     /// sounds to choose from while that list is open.
     pub entrance_server: usize,
+    /// Draft name for saving a new quick audio preset.
+    pub preset_name: String,
 }
 
 #[derive(Clone, Debug)]
@@ -102,6 +104,11 @@ pub enum Event {
     Bitrate(u32, bool),
     ConstantBitrate(bool),
     Boost(u32, bool),
+    /// Quick audio presets: draft name, save current, apply, or delete.
+    PresetName(String),
+    SavePreset,
+    ApplyPreset(usize),
+    DeletePreset(usize),
 }
 
 impl Settings {
@@ -292,7 +299,7 @@ impl Settings {
                 crate::layout::store(&root, "discord_voice_qos", on);
             }
             Event::WindowsEffects(on) => {
-                voice.windows_microphone_effects = on;
+                voice.windows_microphone_effects = Some(on);
                 yapfast_core::set_windows_effects(on);
                 crate::layout::store(&root, "windows_microphone_effects", on);
             }
@@ -361,9 +368,9 @@ impl Settings {
                 if cfg!(windows)
                     && on
                     && matches!(event, Event::RawMicrophone(_))
-                    && !voice.windows_microphone_effects
+                    && !voice.windows_microphone_effects.unwrap_or(true)
                 {
-                    voice.windows_microphone_effects = true;
+                    voice.windows_microphone_effects = Some(true);
                     yapfast_core::set_windows_effects(true);
                     crate::layout::store(&root, "windows_microphone_effects", true);
                 }
@@ -408,6 +415,49 @@ impl Settings {
                     .flatten();
                 self.open = None;
                 cx.dispatch(Action::SetJoinSound { server, sound });
+            }
+            Event::PresetName(name) => {
+                self.voice.preset_name = name;
+                return;
+            }
+            Event::SavePreset => {
+                let saved = {
+                    let state = &cx.state().voice;
+                    cx.layout
+                        .voice
+                        .save_preset(&root, &self.voice.preset_name, state)
+                };
+                if saved {
+                    self.voice.preset_name.clear();
+                } else {
+                    return;
+                }
+            }
+            Event::ApplyPreset(index) => {
+                let chosen = {
+                    let state = &cx.state().voice;
+                    cx.layout.voice.apply_preset(&root, index, state)
+                };
+                let Some((mic, speaker)) = chosen else {
+                    return;
+                };
+                if let Some(id) = mic {
+                    cx.dispatch(Action::Voice(Command::Microphone(id)));
+                }
+                if let Some(id) = speaker {
+                    cx.dispatch(Action::Voice(Command::Speaker(id)));
+                }
+                cx.request(Request::Changed(Shown::Noise));
+                cx.request(Request::Changed(Shown::Keybinds));
+                if self.voice.gate.is_some() || self.voice.testing {
+                    self.voice.gate = None;
+                    self.meter_gate(cx);
+                }
+            }
+            Event::DeletePreset(index) => {
+                if !cx.layout.voice.delete_preset(&root, index) {
+                    return;
+                }
             }
         }
         cx.touch();
@@ -541,6 +591,7 @@ impl<'a> Page<'a> {
                 .icon(Icon::Refresh, 16, crate::theme::rgb(theme.secondary)),
         )
         .into()]));
+        parts.push(self.audio_presets());
         parts.push(form::rule(theme));
         let unmute = self.cx.layout.unmute_on_join.unwrap_or(true);
         parts.push(
@@ -599,6 +650,67 @@ impl<'a> Page<'a> {
             parts.push(self.sensitivity());
         }
         form::page(parts)
+    }
+
+    /// Saved quick audio presets and a control to capture the active setup.
+    fn audio_presets(self) -> Element<'a, Message> {
+        let settings = self.s;
+        let theme = self.cx.look.theme;
+        let voice = &self.cx.layout.voice;
+        let active = voice.active_preset(&self.cx.state().voice);
+        let name = settings.voice.preset_name.as_str();
+        let save = (!name.trim().is_empty()).then(|| voice_message(Event::SavePreset));
+        let mut group = vec![
+            form::heading(theme, "AUDIO PRESETS"),
+            row![
+                container(
+                    form::field(theme, "voice-preset-name", "Preset name (e.g. Headset, Desk)", name)
+                        .on_input(|text| voice_message(Event::PresetName(text)))
+                        .on_submit_maybe(save.clone()),
+                )
+                .width(Length::Fill),
+                action(theme, "Save preset", Kind::Plain, save).small(),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into(),
+        ];
+        if !voice.audio_presets.is_empty() {
+            let mut list = column![].spacing(6);
+            for (index, preset) in voice.audio_presets.iter().enumerate() {
+                let kind = if active == Some(index) {
+                    Kind::Primary
+                } else {
+                    Kind::Plain
+                };
+                list = list.push(
+                    row![
+                        action(
+                            theme,
+                            &preset.name,
+                            kind,
+                            Some(voice_message(Event::ApplyPreset(index))),
+                        )
+                        .small(),
+                        action(
+                            theme,
+                            "Remove",
+                            Kind::Ghost,
+                            Some(voice_message(Event::DeletePreset(index))),
+                        )
+                        .small(),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center),
+                );
+            }
+            group.push(list.into());
+        }
+        group.push(form::note(
+            theme,
+            "Saves your microphone, speakers, volumes, noise suppression, echo reduction, leveling, and input mode so you can switch setups in one click from the call device menu.",
+        ));
+        form::group(group)
     }
 
     /// The camera's preview, 16:9 at the column's width: black in every
@@ -724,14 +836,14 @@ impl<'a> Page<'a> {
             );
         }
         if cfg!(windows) {
-            let effects = voice.windows_microphone_effects;
+            let effects = voice.windows_microphone_effects.unwrap_or(true);
             parts.push(
                 switch(
                     "Let Windows process your microphone in Discord calls",
                     effects,
                     Some(voice_message(Event::WindowsEffects(!effects))),
                 )
-                .description("Runs the effects Windows and your sound driver add to the microphone, such as their own noise suppression. Off, Yap Energy skips them, as they can muffle your voice on top of Yap Energy's. Turn it on if your microphone sounds worse without them, as some laptop microphones can.")
+                .description("Runs the effects Windows and your sound driver add to the microphone, such as mic boost and array processing. On by default; turn off only if your driver's own effects muffle your voice.")
                 .view(self.cx.look),
             );
         }

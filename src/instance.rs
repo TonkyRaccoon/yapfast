@@ -170,7 +170,10 @@ fn launch_from_line(line: &str) -> Option<Launch> {
     }
     let field = |word: Option<&str>| match word {
         None | Some("-") => None,
-        Some(word) => Some(word.to_owned()),
+        Some(word) if !word.chars().any(char::is_control) && word.len() <= 4096 => {
+            Some(word.to_owned())
+        }
+        Some(_) => None,
     };
     let token = field(words.next());
     let link = field(words.next());
@@ -191,7 +194,11 @@ impl Listener {
         // gone Yapfast's.
         let _ = std::fs::remove_file(&path);
         match std::os::unix::net::UnixListener::bind(&path) {
-            Ok(listener) => Some(Self(Some(listener))),
+            Ok(listener) => {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+                Some(Self(Some(listener)))
+            }
             Err(error) => {
                 tracing::warn!(%error, "starting Yap Energy again can't show this window");
                 None
@@ -426,10 +433,15 @@ fn drain_link_queue(root: &Path) -> Vec<String> {
     paths
         .into_iter()
         .filter_map(|path| {
-            let link = std::fs::read_to_string(&path).ok()?;
+            use std::io::Read;
+            let mut link = String::new();
+            let read = std::fs::File::open(&path)
+                .and_then(|file| file.take(4097).read_to_string(&mut link));
             let _ = std::fs::remove_file(&path);
+            read.ok()?;
             let link = link.trim();
-            (!link.is_empty() && link.len() <= 4096).then(|| link.to_owned())
+            (!link.is_empty() && link.len() <= 4096 && !link.chars().any(char::is_control))
+                .then(|| link.to_owned())
         })
         .collect()
 }

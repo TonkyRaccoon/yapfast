@@ -638,7 +638,9 @@ pub fn media_act(app: &mut App, act: MenuAct, item: String, index: usize) -> Tas
         MenuAct::SaveMedia => Task::batch([focus, save(item, index, app.client.state())]),
         MenuAct::CopyMediaLink => Task::batch([focus, iced::clipboard::write(link.to_string())]),
         MenuAct::OpenMediaLink => {
-            crate::browser::open(&link);
+            if yapfast_core::links::openable(&link) {
+                crate::browser::open(&link);
+            }
             focus
         }
         _ => focus,

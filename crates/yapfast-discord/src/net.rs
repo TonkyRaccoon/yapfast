@@ -46,7 +46,7 @@ pub enum Kind {
 }
 
 /// A proxy, as its URL names it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Proxy {
     pub kind: Kind,
     pub host: String,
@@ -55,6 +55,37 @@ pub struct Proxy {
     pub login: Option<(String, String)>,
     /// The URL as written, which reqwest reads itself.
     url: String,
+}
+
+impl std::fmt::Debug for Proxy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let login = self
+            .login
+            .as_ref()
+            .map(|(user, _)| (user.as_str(), "<redacted>"));
+        let redacted_url = url::Url::parse(&self.url)
+            .ok()
+            .and_then(|mut parsed| {
+                if parsed.password().is_some() {
+                    parsed.set_password(Some("redacted")).ok()?;
+                }
+                Some(parsed.to_string())
+            })
+            .unwrap_or_else(|| {
+                if self.login.is_some() {
+                    "<redacted>".to_owned()
+                } else {
+                    self.url.clone()
+                }
+            });
+        f.debug_struct("Proxy")
+            .field("kind", &self.kind)
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("login", &login)
+            .field("url", &redacted_url)
+            .finish()
+    }
 }
 
 impl Proxy {
@@ -120,6 +151,13 @@ impl Proxy {
     }
 
     async fn http_connect(&self, stream: &mut TcpStream, host: &str, port: u16) -> Result<()> {
+        if host.is_empty()
+            || host.chars().any(|c| {
+                c.is_control() || c.is_whitespace() || matches!(c, '@' | '/' | '\\' | '[' | ']')
+            })
+        {
+            bail!("invalid proxy tunnel host");
+        }
         let target = if host.contains(':') {
             format!("[{host}]:{port}")
         } else {
@@ -556,5 +594,25 @@ mod tests {
         let proxy = Proxy::parse(&format!("http://{at}")).unwrap();
         let error = proxy.tunnel("localhost", 443).await.unwrap_err();
         assert!(error.to_string().contains("407"), "{error}");
+    }
+
+    #[test]
+    fn debug_redacts_proxy_password() {
+        let proxy = Proxy::parse("http://alice:supersecret@127.0.0.1:8080").unwrap();
+        let shown = format!("{proxy:?}");
+        assert!(!shown.contains("supersecret"), "{shown}");
+        assert!(shown.contains("alice"), "{shown}");
+    }
+
+    #[tokio::test]
+    async fn rejects_crlf_in_http_connect_host() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        let proxy = Proxy::parse(&format!("http://{at}")).unwrap();
+        let error = proxy
+            .tunnel("evil.example HTTP/1.1\r\nX-Inject: 1", 443)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("invalid"), "{error}");
     }
 }

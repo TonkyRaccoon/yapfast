@@ -70,8 +70,8 @@ pub fn dropdown<'a>(ctx: crate::ctx::Ctx<'a>) -> Element<'a, Message> {
     let mut shown = 0;
     for (index, choice) in select.choices.iter().enumerate() {
         if !query.is_empty()
-            && !choice.label.to_lowercase().contains(&query)
-            && !choice.description.to_lowercase().contains(&query)
+            && !crate::contains_lowercase(&choice.label, &query)
+            && !crate::contains_lowercase(&choice.description, &query)
         {
             continue;
         }

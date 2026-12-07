@@ -289,6 +289,7 @@ mod tests {
     #[test]
     fn a_microphone_opens_again_as_windows_effects_change() {
         static OPENED: Mutex<u32> = Mutex::new(0);
+        super::super::set_windows_effects(false);
         let open = |_: Option<&str>| {
             *OPENED.lock().unwrap() += 1;
             Ok("microphone")
@@ -305,6 +306,7 @@ mod tests {
         super::super::set_windows_effects(false);
         assert_eq!(*OPENED.lock().unwrap(), 3, "only the microphone");
         assert!(microphone.effects);
+        super::super::set_windows_effects(true);
     }
 
     #[test]

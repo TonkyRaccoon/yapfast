@@ -83,9 +83,11 @@ The call's views and what they do are in `call/`.
 - The device menus (`call/popups/`: the device menus, the share menu,
   the soundboard and someone's voice menu each a file): the device to use (one chosen that
   went away shows as not connected), its volume, which plays while it's
-  dragged and is kept in `layout.json` when let go, and on the input side
+  dragged and is kept in `layout.json` when let go, on the input side
   the microphone's level, measured only while the menu shows and read
-  as it's drawn, and the noise suppression kind. Right-clicking deafen
+  as it's drawn, and the noise suppression kind, plus saved quick audio
+  presets (`PRESETS`, when configured in `layout.json`) to switch devices,
+  volumes, processing and input mode in one click. Right-clicking deafen
   opens the output menu, as Discord's does, and right-clicking the
   soundboard button opens Discord's Soundboard volume slider on its own.
 - Go Live's menu (`call/popups/share.rs`) lists what to share: screen and

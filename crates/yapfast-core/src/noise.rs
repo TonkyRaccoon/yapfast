@@ -152,16 +152,15 @@ mod denoise {
     /// from which the block counts as speech. It runs from -15 for silence to
     /// 35. Lower, keyboards opened the gate in pauses; higher, quiet speech
     /// sometimes didn't.
-    const SPEECH_SNR: f32 = 5.0;
+    const SPEECH_SNR: f32 = 2.0;
     /// DeepFilterNet's speech-to-noise estimate below which a block is only
     /// noise, in dB, and how many such blocks in a row make a pause. In a
     /// pause, while the voice gate decides what's sent, its two decoders, two
     /// thirds of its work, don't run and the block's gains are zero, until a
     /// block isn't noise. 500 ms is past the
     /// voice gate's hold, so what the gate sends after speech is processed in
-    /// full. Skipping them from the first such block took the wideband PESQ
-    /// of what the gate sent over hiss from 3.00 to 2.62.
-    const NOISE_ONLY: f32 = -10.0;
+    /// full. Kept close to the -15 dB floor so soft speech starts aren't zeroed.
+    const NOISE_ONLY: f32 = -14.0;
     const PAUSE: u32 = 50;
     /// The highest speech-to-noise estimate, in dB, at which DeepFilterNet
     /// still runs both its stages, the top of its range.

@@ -10,6 +10,10 @@ use std::{
 
 /// Opens `page` in the default browser, and logs why if it couldn't.
 pub fn open(page: &str) {
+    if !yapfast_core::links::openable(page) {
+        tracing::warn!("refused to open a non-web or malformed link");
+        return;
+    }
     if cfg!(test) || std::env::var("YAPFAST_FRAMEWORK_ISOLATED_DISPLAY").as_deref() == Ok("1") {
         tracing::info!(page, "not opening a page from the test display");
         return;

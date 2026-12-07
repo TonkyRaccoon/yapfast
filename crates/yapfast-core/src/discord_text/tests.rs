@@ -141,12 +141,13 @@ fn live_events_echoes_and_failed_sends() {
             reply: None,
             options: Default::default(),
             files: vec![],
-            failed: false,
+            state: PendingState::Sending,
+            auto_retries: 0,
         });
     }
     assert!(!open.cancel("n:100"), "still sending");
     assert_eq!(
-        open.sent("100", Err("refused".into())),
+        open.sent("100", Err("refused".to_owned())),
         Some("refused".into())
     );
     assert!(open.cancel("n:100"));
@@ -154,6 +155,61 @@ fn live_events_echoes_and_failed_sends() {
     assert!(open.pending.is_empty());
     assert_eq!(sent_id("d:9"), Some("9"));
     assert_eq!(sent_id("n:101"), None);
+}
+
+#[test]
+fn transient_send_failures_queue_as_waiting_until_retries_exhausted() {
+    use yapfast_discord::api::Refused;
+
+    assert!(is_recoverable_send_error(&anyhow::anyhow!(
+        "Can't reach Discord."
+    )));
+    assert!(is_recoverable_send_error(&anyhow::Error::new(
+        Refused::from_u16(429).unwrap()
+    )));
+    assert!(is_recoverable_send_error(&anyhow::Error::new(
+        Refused::from_u16(503).unwrap()
+    )));
+    assert!(!is_recoverable_send_error(&anyhow::Error::new(
+        Refused::from_u16(403).unwrap()
+    )));
+
+    let mut open = OpenChannel::new("discord:10:11").unwrap();
+    open.pending.push(Pending {
+        nonce: "200".into(),
+        body: "retry me".into(),
+        reply: None,
+        options: Default::default(),
+        files: vec![],
+        state: PendingState::Sending,
+        auto_retries: 0,
+    });
+    for _ in 0..5 {
+        assert_eq!(
+            open.sent(
+                "200",
+                Err(SendFailure {
+                    message: "Can't reach Discord.".into(),
+                    recoverable: true,
+                }),
+            ),
+            None
+        );
+        assert_eq!(open.pending[0].state, PendingState::Waiting);
+    }
+    assert_eq!(
+        open.sent(
+            "200",
+            Err(SendFailure {
+                message: "Can't reach Discord.".into(),
+                recoverable: true,
+            }),
+        ),
+        Some("Can't reach Discord.".into())
+    );
+    assert_eq!(open.pending[0].state, PendingState::Failed);
+    assert!(open.cancel("n:200"));
+    assert!(open.pending.is_empty());
 }
 
 fn ids(open: &OpenChannel) -> Vec<u64> {

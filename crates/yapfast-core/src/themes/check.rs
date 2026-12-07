@@ -77,10 +77,14 @@ impl Files {
     /// Reads a theme's folder: `theme.json`, the files it names and a licence
     /// file, refusing anything too large before reading it.
     pub fn read(folder: &Path) -> Result<Self, String> {
+        let root = std::fs::canonicalize(folder).ok();
         let manifest_path = folder.join(MANIFEST);
-        let size = std::fs::metadata(&manifest_path)
-            .map_err(|_| format!("{} has no {MANIFEST}", folder.display()))?
-            .len();
+        let manifest_meta = std::fs::symlink_metadata(&manifest_path)
+            .map_err(|_| format!("{} has no {MANIFEST}", folder.display()))?;
+        if !manifest_meta.is_file() || !within(root.as_deref(), &manifest_path) {
+            return Err(format!("{} has no {MANIFEST}", folder.display()));
+        }
+        let size = manifest_meta.len();
         if size > MAX_MANIFEST_BYTES {
             return Err(format!("{MANIFEST} is at most 256 KiB"));
         }
@@ -89,7 +93,6 @@ impl Files {
         let mut files = BTreeMap::new();
         if let Ok(package) = Package::parse(&manifest) {
             let mut total = size;
-            let root = std::fs::canonicalize(folder).ok();
             for relative in package.files() {
                 let path = folder.join(&relative);
                 // A link could name a file outside the folder, as the file
@@ -119,8 +122,10 @@ impl Files {
             .iter()
             .map(PathBuf::from)
             .find(|name| {
-                std::fs::symlink_metadata(folder.join(name))
+                let path = folder.join(name);
+                std::fs::symlink_metadata(&path)
                     .is_ok_and(|metadata| metadata.is_file() && metadata.len() <= 1 << 20)
+                    && within(root.as_deref(), &path)
             })
             .and_then(|name| Some((name.clone(), std::fs::read(folder.join(&name)).ok()?)));
         Ok(Files {

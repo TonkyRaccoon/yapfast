@@ -186,6 +186,8 @@ pub enum Event {
     DeviceVolume(bool, u32, bool),
     SoundboardVolume(u32, bool),
     Suppressor(yapfast_core::noise::Suppressor),
+    /// Applies a saved audio preset by its index in `Layout::voice.audio_presets`.
+    Preset(usize),
     /// A soundboard sound played for everyone, heard here first, or starred.
     Play(String),
     Preview(String),
@@ -388,6 +390,26 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Suppressor(suppressor) => {
             choose_suppressor(app, suppressor);
+            return Task::none();
+        }
+        Event::Preset(index) => {
+            let root = app.client.root().to_owned();
+            let chosen = {
+                let state = &app.client.state().voice;
+                app.layout.voice.apply_preset(&root, index, state)
+            };
+            if let Some((mic, speaker)) = chosen {
+                if app.layout.voice.noise_suppression != yapfast_core::noise::Suppressor::Off {
+                    app.call.noise_last = app.layout.voice.noise_suppression;
+                }
+                if let Some(id) = mic {
+                    app.call.meter = Some(InputMeter::start(Some(&id)));
+                    app.client.dispatch(Action::Voice(Command::Microphone(id)));
+                }
+                if let Some(id) = speaker {
+                    app.client.dispatch(Action::Voice(Command::Speaker(id)));
+                }
+            }
             return Task::none();
         }
         Event::Play(sound) => Action::Voice(Command::Soundboard(sound)),

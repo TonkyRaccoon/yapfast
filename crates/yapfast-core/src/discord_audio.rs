@@ -217,14 +217,31 @@ fn mix(
 
 /// RMS level in dBFS.
 fn decibels(samples: &[i16]) -> f32 {
-    if samples.is_empty() {
+    decibels_power(
+        samples.len(),
+        samples
+            .iter()
+            .map(|sample| (f32::from(*sample) / 32768.0).powi(2))
+            .sum(),
+    )
+}
+
+/// RMS level in dBFS for samples in 16-bit range.
+fn decibels_f32(samples: &[f32]) -> f32 {
+    decibels_power(
+        samples.len(),
+        samples
+            .iter()
+            .map(|sample| (*sample / 32768.0).powi(2))
+            .sum(),
+    )
+}
+
+fn decibels_power(count: usize, sum_squares: f32) -> f32 {
+    if count == 0 {
         return -100.0;
     }
-    let power = samples
-        .iter()
-        .map(|sample| (f32::from(*sample) / 32768.0).powi(2))
-        .sum::<f32>()
-        / samples.len() as f32;
+    let power = sum_squares / count as f32;
     10.0 * power.max(1e-10).log10()
 }
 
@@ -401,6 +418,7 @@ impl MicrophoneThread {
 pub struct Capture {
     stop: Arc<AtomicBool>,
     talking: Arc<AtomicBool>,
+    out: Microphone,
     track: Track,
 }
 
@@ -415,6 +433,7 @@ impl Drop for Capture {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         let _ = self.track.pause();
+        self.out.clear();
     }
 }
 
@@ -758,15 +777,20 @@ impl Processing {
     }
 
     /// Notes what the speakers played, for echo cancellation.
+    /// WebRTC APM expects 10 ms per `process_reverse_stream` call, whereas
+    /// `speakers()` queues 20 ms stereo frames.
     fn played(&mut self, frame: &mut [i16]) {
-        let _ = self
-            .echo
-            .process_reverse_stream(frame, SAMPLE_RATE as i32, i32::from(CHANNELS));
+        for chunk in frame.chunks_exact_mut(BLOCK * usize::from(CHANNELS)) {
+            let _ = self
+                .echo
+                .process_reverse_stream(chunk, SAMPLE_RATE as i32, i32::from(CHANNELS));
+        }
     }
 
     /// Cancels the echo in 10 ms of mono microphone, in place, as it's
     /// read, between what the speakers played before and after it.
     fn hear(&mut self, block: &mut [i16]) {
+        let _ = self.echo.set_stream_delay_ms(ECHO_DELAY_MS);
         let _ = self.echo.process_stream(block, SAMPLE_RATE as i32, 1);
     }
 
@@ -788,8 +812,12 @@ impl Processing {
         if !dereverb {
             self.dereverb = None;
         }
-        for (samples, block) in self.samples.iter_mut().zip(blocks.iter()) {
-            for (value, sample) in samples.iter_mut().zip(block) {
+        for (samples, block) in self.samples.iter_mut().zip(blocks.iter_mut()) {
+            // Run AGC2 before noise suppression so quiet microphones stay above
+            // the suppressor's silence floor and suppressed noise isn't pumped
+            // back up afterwards.
+            let _ = self.gain.process_stream(block, SAMPLE_RATE as i32, 1);
+            for (value, sample) in samples.iter_mut().zip(block.iter()) {
                 *value = f32::from(*sample);
             }
             if dereverb {
@@ -810,24 +838,22 @@ impl Processing {
         let speech = self.denoiser.pair(&mut self.samples, sent, lightly);
         self.gate.sensitivity = crate::noise::sensitivity();
         self.sent.clear();
+        let volume = crate::volume::microphone();
+        let volume_db = if volume > 0.0 {
+            20.0 * volume.log10()
+        } else {
+            f32::NEG_INFINITY
+        };
         for (((block, samples), speech), sent_by) in blocks
             .iter_mut()
             .zip(&mut self.samples)
             .zip(speech)
             .zip(&mut self.sent_by)
         {
-            for (sample, value) in block.iter_mut().zip(samples.iter()) {
-                *sample = value.clamp(-32768.0, 32767.0) as i16;
-            }
-            let _ = self.gain.process_stream(block, SAMPLE_RATE as i32, 1);
             // The gate hears the voice at its volume, as it's sent, but
             // before leveling, which could lift noise past it.
-            let volume = crate::volume::microphone();
-            let level = decibels(block) + 20.0 * volume.log10();
+            let level = decibels_f32(samples) + volume_db;
             self.level = level;
-            for (value, sample) in samples.iter_mut().zip(block.iter()) {
-                *value = f32::from(*sample);
-            }
             self.leveler
                 .process(samples, SAMPLE_RATE, crate::leveling::enabled(), volume);
             for (sample, value) in block.iter_mut().zip(samples.iter()) {
@@ -1022,19 +1048,28 @@ pub fn capture(
     thread.start(CaptureRequest {
         microphone: microphone.map(str::to_owned),
         reverse,
-        out,
+        out: out.clone(),
         track: track.clone(),
         stop: stop.clone(),
         talking: talking.clone(),
         opened,
     })?;
-    result
+    let opened = result
         .recv_timeout(Duration::from_secs(5))
-        .map_err(|_| anyhow!("The microphone didn't open in time."))?
-        .context("Could not open your microphone. Check permissions or choose another device.")?;
+        .map_err(|_| anyhow!("The microphone didn't open in time."))
+        .and_then(|res| res);
+    if let Err(error) = opened {
+        stop.store(true, Ordering::Relaxed);
+        let _ = track.pause();
+        out.clear();
+        return Err(error.context(
+            "Could not open your microphone. Check permissions or choose another device.",
+        ));
+    }
     Ok(Capture {
         stop,
         talking,
+        out,
         track,
     })
 }
@@ -1055,6 +1090,9 @@ impl CaptureRequest {
                 return denoiser;
             }
         };
+        if self.stop.load(Ordering::Relaxed) {
+            return denoiser;
+        }
         // The modules aren't Send, so they live on this thread.
         let mut processing = Processing::new(denoiser);
         let reverse = self.reverse.lock().unwrap();
@@ -1687,6 +1725,22 @@ mod tests {
         connection.read_to_string(&mut response).unwrap();
         let body = response.split_once("\r\n\r\n").unwrap().1;
         serde_json::from_str(body).unwrap()
+    }
+
+    #[test]
+    fn processing_handles_20ms_reverse_frames_and_matches_decibels() {
+        let samples_i16 = [4096i16; BLOCK];
+        let samples_f32 = [4096.0f32; BLOCK];
+        assert!((decibels(&samples_i16) - decibels_f32(&samples_f32)).abs() < 1e-4);
+
+        let mut processing = Processing::new(None);
+        let mut reverse_frame = vec![1000i16; FRAME_SAMPLES];
+        processing.played(&mut reverse_frame);
+        let mut pair = [[1000i16; BLOCK]; PAIR];
+        for block in &mut pair {
+            processing.hear(block);
+        }
+        let _ = processing.pair(&mut pair, false);
     }
 
     #[test]

@@ -24,7 +24,14 @@ live. A jump to a message that isn't loaded shows the messages around it; see
 [jumping to a message](#jumping-to-a-message). Opening a channel subscribes to
 its server, as the web client does, because Discord sends large servers'
 messages only to subscribers. Yapfast sends, replies, edits, deletes, reacts
-and sends files through Discord's cloud uploads. Mentions show as text, and
+and sends files through Discord's cloud uploads. When Discord is offline or a
+send fails on a transport error or a `408`, `429` or `5xx` status
+(`Refused::transient`), the message stays queued in its channel as
+`Delivery::Waiting` ("Not sent yet. Yap Energy sends it when the connection
+returns.") with Retry and Cancel, and is retried automatically when the
+gateway returns online or with exponential backoff (up to 5 automatic retries
+before settling as `Delivery::Failed`); `4xx` refusals settle as failed at
+once. Mentions show as text, and
 timestamps (`<t:SECONDS:STYLE>`) as Discord's client writes each style (`t`,
 `T`, `d`, `D`, `f`, `F`, `s`, `S`, `R`), with the app's date format and
 12-hour clock where Discord's follows the locale. `R` counts as Discord's

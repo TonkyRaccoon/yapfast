@@ -1703,7 +1703,7 @@ fn delivery_line<'a>(
         chat::Delivery::Sending => ("Sending...", false, true),
         chat::Delivery::Waiting => (
             "Not sent yet. Yap Energy sends it when the connection returns.",
-            false,
+            true,
             true,
         ),
         // An app's command, whose row says why.

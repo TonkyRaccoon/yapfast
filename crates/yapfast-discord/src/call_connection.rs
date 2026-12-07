@@ -839,14 +839,22 @@ impl Media {
         let taken = {
             let sending = lock(sending);
             match sending.as_ref() {
-                Some(sending) if sending.playing.load(Ordering::Relaxed) => {
+                Some(sending) => {
                     let mut buffer = lock(&sending.buffer);
-                    let dropped = sending.dropped.swap(0, Ordering::Relaxed);
-                    // It waits interleaved; the diagnostics count
-                    // samples of each channel, as a frame does.
-                    let waiting = buffer.len() / usize::from(crate::voice::CHANNELS);
-                    self.diagnostics.microphone(waiting, dropped);
-                    Some(take_frame(&mut buffer, &mut self.pcm))
+                    let playing = sending.playing.load(Ordering::Relaxed);
+                    let frame_samples = FRAME * usize::from(crate::voice::CHANNELS);
+                    // Drain any remaining complete frames already pushed before the
+                    // voice gate paused so sentence tails are not cut off.
+                    if playing || (self.speaking && buffer.len() >= frame_samples) {
+                        let dropped = sending.dropped.swap(0, Ordering::Relaxed);
+                        // It waits interleaved; the diagnostics count
+                        // samples of each channel, as a frame does.
+                        let waiting = buffer.len() / usize::from(crate::voice::CHANNELS);
+                        self.diagnostics.microphone(waiting, dropped);
+                        Some(take_frame(&mut buffer, &mut self.pcm))
+                    } else {
+                        None
+                    }
                 }
                 _ => None,
             }

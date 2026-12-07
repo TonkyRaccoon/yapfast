@@ -594,7 +594,7 @@ pub struct Voice {
     pub noise_suppression: yapfast_core::noise::Suppressor,
     pub noise_strength: yapfast_core::noise::Strength,
     pub reduce_room_echo: bool,
-    pub windows_microphone_effects: bool,
+    pub windows_microphone_effects: Option<bool>,
     /// Stereo, the bitrate, the boost and the raw microphone, under one
     /// key: see [`yapfast_core::voice_modules`].
     pub voice_modules: yapfast_core::voice_modules::Modules,
@@ -635,6 +635,94 @@ pub struct Voice {
     /// the custom set is on.
     #[serde(skip)]
     pub(crate) custom_sounds: crate::custom_sounds::CustomSounds,
+    /// Quick audio presets switching devices, volumes, processing, and input mode.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio_presets: Vec<AudioPreset>,
+}
+
+/// Maximum number of saved quick audio presets in `layout.json`.
+const MAX_AUDIO_PRESETS: usize = 12;
+const MAX_PRESET_NAME_CHARS: usize = 32;
+
+/// A saved bundle of voice devices, volumes, processing, and input mode
+/// applied in one click from the call device menu or Voice settings.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub struct AudioPreset {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub microphone: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub microphone_volume: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speaker_volume: Option<u16>,
+    pub noise_suppression: yapfast_core::noise::Suppressor,
+    pub noise_strength: yapfast_core::noise::Strength,
+    pub reduce_room_echo: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level_voice: Option<bool>,
+    pub input_mode: InputMode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_sensitivity: Option<i32>,
+}
+
+impl AudioPreset {
+    /// Captures the current voice configuration and selected devices under `name`.
+    pub fn capture(name: String, voice: &Voice, state: &yapfast_core::voice::State) -> Self {
+        Self {
+            name,
+            microphone: state.microphone.clone(),
+            speaker: state.speaker.clone(),
+            microphone_volume: voice.microphone_volume,
+            speaker_volume: voice.speaker_volume,
+            noise_suppression: voice.noise_suppression,
+            noise_strength: voice.noise_strength,
+            reduce_room_echo: voice.reduce_room_echo,
+            level_voice: voice.level_voice,
+            input_mode: voice.input_mode,
+            input_sensitivity: voice.input_sensitivity,
+        }
+    }
+
+    /// Whether this preset matches the active voice settings and devices.
+    pub fn matches(&self, voice: &Voice, state: &yapfast_core::voice::State) -> bool {
+        self.microphone_volume == voice.microphone_volume
+            && self.speaker_volume == voice.speaker_volume
+            && self.noise_suppression == voice.noise_suppression
+            && self.noise_strength == voice.noise_strength
+            && self.reduce_room_echo == voice.reduce_room_echo
+            && self.level_voice.unwrap_or(true) == voice.level_voice.unwrap_or(true)
+            && self.input_mode == voice.input_mode
+            && self.input_sensitivity == voice.input_sensitivity
+            && device_matches(
+                self.microphone.as_deref(),
+                state.microphone.as_deref(),
+                &state.microphones,
+            )
+            && device_matches(
+                self.speaker.as_deref(),
+                state.speaker.as_deref(),
+                &state.speakers,
+            )
+    }
+}
+
+fn device_matches(
+    preset: Option<&str>,
+    active: Option<&str>,
+    devices: &[yapfast_core::voice::Device],
+) -> bool {
+    match (preset, active) {
+        (None, None) => true,
+        (Some(preset), Some(active)) => {
+            preset == active
+                || crate::call::popups::device::matching_device_id(devices, preset)
+                    .is_some_and(|(_, id)| id == active)
+        }
+        _ => false,
+    }
 }
 
 /// How calls decide when to send the microphone, as Discord's Input Mode.
@@ -654,7 +742,7 @@ impl Voice {
         noise::set(self.noise_suppression);
         noise::set_strength(self.noise_strength);
         noise::set_dereverb(self.reduce_room_echo);
-        yapfast_core::set_windows_effects(self.windows_microphone_effects);
+        yapfast_core::set_windows_effects(self.windows_microphone_effects.unwrap_or(true));
         yapfast_core::voice_modules::set(self.voice_modules);
         yapfast_core::yapfast_discord::voice_qos::set_enabled(self.discord_voice_qos);
         let sensitivity = self
@@ -684,6 +772,91 @@ impl Voice {
         }
         yapfast_core::stream_worker::set_hardware_encoding(self.gpu_encoding.unwrap_or(true));
         yapfast_core::stream_worker::set_enhanced_preview(self.enhanced_live_preview);
+    }
+
+    /// Saves the current voice settings and devices as a named preset, updating
+    /// an existing preset with the same name (case-insensitive).
+    pub fn save_preset(
+        &mut self,
+        root: &Path,
+        name: &str,
+        state: &yapfast_core::voice::State,
+    ) -> bool {
+        let trimmed: String = name.trim().chars().take(MAX_PRESET_NAME_CHARS).collect();
+        if trimmed.is_empty() {
+            return false;
+        }
+        if let Some(existing) = self
+            .audio_presets
+            .iter_mut()
+            .find(|preset| preset.name.eq_ignore_ascii_case(&trimmed))
+        {
+            *existing = AudioPreset::capture(trimmed, self, state);
+        } else {
+            if self.audio_presets.len() >= MAX_AUDIO_PRESETS {
+                return false;
+            }
+            self.audio_presets
+                .push(AudioPreset::capture(trimmed, self, state));
+        }
+        store(root, "audio_presets", &self.audio_presets);
+        true
+    }
+
+    /// Removes preset `index` if present and persists the updated list.
+    pub fn delete_preset(&mut self, root: &Path, index: usize) -> bool {
+        if index >= self.audio_presets.len() {
+            return false;
+        }
+        self.audio_presets.remove(index);
+        store(root, "audio_presets", &self.audio_presets);
+        true
+    }
+
+    /// Applies preset `index`, stores its voice keys, and returns any connected
+    /// `(microphone, speaker)` device ids to switch to.
+    pub fn apply_preset(
+        &mut self,
+        root: &Path,
+        index: usize,
+        state: &yapfast_core::voice::State,
+    ) -> Option<(Option<String>, Option<String>)> {
+        let preset = self.audio_presets.get(index)?.clone();
+        self.microphone_volume = preset.microphone_volume;
+        self.speaker_volume = preset.speaker_volume;
+        self.noise_suppression = preset.noise_suppression;
+        self.noise_strength = preset.noise_strength;
+        self.reduce_room_echo = preset.reduce_room_echo;
+        self.level_voice = preset.level_voice;
+        self.input_mode = preset.input_mode;
+        self.input_sensitivity = preset.input_sensitivity;
+        self.apply();
+        store(root, "microphone_volume", self.microphone_volume);
+        store(root, "speaker_volume", self.speaker_volume);
+        store(root, "noise_suppression", self.noise_suppression);
+        store(root, "noise_strength", self.noise_strength);
+        store(root, "reduce_room_echo", self.reduce_room_echo);
+        store(root, "level_voice", self.level_voice);
+        store(root, "input_mode", self.input_mode);
+        store(root, "input_sensitivity", self.input_sensitivity);
+        let mic = preset
+            .microphone
+            .as_deref()
+            .and_then(|id| crate::call::popups::device::matching_device_id(&state.microphones, id))
+            .map(|(_, id)| id.to_owned());
+        let speaker = preset
+            .speaker
+            .as_deref()
+            .and_then(|id| crate::call::popups::device::matching_device_id(&state.speakers, id))
+            .map(|(_, id)| id.to_owned());
+        Some((mic, speaker))
+    }
+
+    /// Index of the preset matching the current settings and devices, if any.
+    pub fn active_preset(&self, state: &yapfast_core::voice::State) -> Option<usize> {
+        self.audio_presets
+            .iter()
+            .position(|preset| preset.matches(self, state))
     }
 
     /// Calls send the microphone and play at the volume sliders' values.
@@ -1061,6 +1234,50 @@ mod writing {
             std::fs::read_to_string(root.join(LAYOUT)).is_ok_and(|file| file.contains("1.25"))
         });
         assert!(written);
+    }
+
+    #[test]
+    fn audio_presets_save_apply_and_round_trip() {
+        let _held = tests::hold_volumes();
+        let folder = tempfile::tempdir().expect("a folder");
+        let root = folder.path();
+        let mut voice = Voice {
+            microphone_volume: Some(120),
+            speaker_volume: Some(85),
+            noise_suppression: yapfast_core::noise::Suppressor::RNNoise,
+            reduce_room_echo: true,
+            input_mode: InputMode::PushToTalk,
+            ..Default::default()
+        };
+        let state = yapfast_core::voice::State {
+            microphone: Some("mic-1".into()),
+            speaker: Some("spk-1".into()),
+            microphones: vec![yapfast_core::voice::Device {
+                id: "mic-1".into(),
+                name: "Headset Mic".into(),
+            }],
+            speakers: vec![yapfast_core::voice::Device {
+                id: "spk-1".into(),
+                name: "Headset".into(),
+            }],
+            ..Default::default()
+        };
+        assert!(voice.save_preset(root, "Headset", &state));
+        assert_eq!(voice.active_preset(&state), Some(0));
+
+        let loaded = Layout::read(root);
+        assert_eq!(loaded.voice.audio_presets.len(), 1);
+        assert_eq!(loaded.voice.audio_presets[0].name, "Headset");
+
+        voice.microphone_volume = Some(100);
+        voice.input_mode = InputMode::VoiceActivity;
+        assert_eq!(voice.active_preset(&state), None);
+
+        let chosen = voice.apply_preset(root, 0, &state).expect("preset");
+        assert_eq!(chosen, (Some("mic-1".into()), Some("spk-1".into())));
+        assert_eq!(voice.active_preset(&state), Some(0));
+        assert!(voice.delete_preset(root, 0));
+        assert!(voice.audio_presets.is_empty());
     }
 }
 

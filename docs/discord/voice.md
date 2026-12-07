@@ -645,12 +645,14 @@ whose sounds are `testing/fixtures`' tones.
 
 Discord's own client suppresses noise with Krisp, a neural network, and
 WebRTC's suppressor sounded different from it. So Yapfast's Discord microphone
-runs, in 10 ms blocks: WebRTC's echo cancellation and high-pass filter; if
-asked, taking the room's echo out; a noise suppressor, which also tells the
-gate which blocks are speech; WebRTC's gain control on what's left; then
-Yapfast's leveling and the microphone's volume, from
-[Settings](../voice.md#sounds). On Windows the microphone skips the system's
-own effects unless asked; see [Windows](../windows-beta.md#discord-voice-on-windows).
+runs, in 10 ms blocks: WebRTC's echo cancellation (fed 10 ms reverse chunks and
+its delay hint per block) and high-pass filter; WebRTC's gain control so quiet
+microphones stay above the suppressor's floor without re-amplifying suppressed
+noise afterward; if asked, taking the room's echo out; a noise suppressor, which
+also tells the gate which blocks are speech; then Yapfast's leveling and the
+microphone's volume, from [Settings](../voice.md#sounds). On Windows the
+microphone keeps the system's own effects unless turned off; see
+[Windows](../windows-beta.md#discord-voice-on-windows).
 
 Echo cancellation takes each block as it's read, between what the speakers
 played before and after it; the rest takes the blocks two at a time, a call's
@@ -674,7 +676,7 @@ feature builds the 8 MB model into Yapfast. It runs both of its stages on every
 block but in a pause or while push to talk sends nothing, as libDF's command
 line does on every block. The library's defaults skip deep filtering above
 20 dB SNR, which dulled clean speech and took up to 5 dB off speech over a
-fan. A pause starts after 500 ms of blocks its SNR estimate puts below -10 dB,
+fan. A pause starts after 500 ms of blocks its SNR estimate puts below -14 dB,
 past the gate's 400 ms hold, and lasts until a block isn't: only its encoder
 runs, a third of its work, and the block's gains are zero, which leaves the
 strength's mix of the microphone. A pair starts and ends a pause, and runs the
@@ -749,7 +751,7 @@ green through orange at -18 dBFS to red at -6, with whether the gate is open.
 While the setting shows, Yapfast runs the chosen microphone through a call's
 processing on a thread of its own, `yapfast-gate-meter`, and sends nothing; in
 a call that's a second copy of the processing. DeepFilterNet takes a block for
-speech when its own estimate of the block's SNR is at least 5 dB, RNNoise when
+speech when its own estimate of the block's SNR is at least 2 dB, RNNoise when
 its speech probability is at least 0.6. A 0 dB threshold let typing open the
 gate in pauses, and 10 dB missed quiet speech. RNNoise's probability beside
 DeepFilterNet's output did no better, so Yapfast doesn't run both. The gate

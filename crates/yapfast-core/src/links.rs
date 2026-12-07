@@ -215,7 +215,10 @@ pub fn openable(link: &str) -> bool {
     let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     !authority.is_empty()
         && !authority.contains('@')
-        && !link.chars().any(|c| c.is_control() || hidden(c))
+        && !authority.contains('\\')
+        && !link
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || hidden(c))
 }
 
 /// Unicode's format characters that matter in a link: zero-width ones,
@@ -488,6 +491,9 @@ mod tests {
         assert!(!openable("javascript:alert(1)"));
         assert!(!openable("https://"));
         assert!(!openable("https://discord.com@evil.example/"));
+        assert!(!openable("https://discord.com\\@evil.example/"));
+        assert!(!openable("https://example.com/hello world"));
+        assert!(!openable(" https://example.com"));
         assert!(!openable("https://evil.example/\u{202e}moc.drocsid"));
         assert!(!openable("https://disc\u{200b}ord.com"));
         assert!(openable("https://example.com/a@b?c=@d#@e"));

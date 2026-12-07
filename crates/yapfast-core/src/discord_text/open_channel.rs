@@ -23,6 +23,33 @@ use super::{
 /// How long after joining a server Discord marks a member as new.
 const NEW_MEMBER_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 
+/// Maximum automatic retries for a message waiting after transient failures
+/// before leaving it for manual retry.
+const MAX_AUTO_RETRIES: u8 = 5;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum PendingState {
+    #[default]
+    Sending,
+    Waiting,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SendFailure {
+    pub message: String,
+    pub recoverable: bool,
+}
+
+impl From<String> for SendFailure {
+    fn from(message: String) -> Self {
+        Self {
+            message,
+            recoverable: false,
+        }
+    }
+}
+
 pub(super) struct Pending {
     pub(super) nonce: String,
     pub(super) body: String,
@@ -30,7 +57,8 @@ pub(super) struct Pending {
     pub(super) options: SendOptions,
     /// Files sent with it.
     pub(super) files: Vec<PendingFile>,
-    pub(super) failed: bool,
+    pub(super) state: PendingState,
+    pub(super) auto_retries: u8,
 }
 
 pub(super) struct PendingFile {
@@ -829,6 +857,7 @@ impl OpenChannel {
         files: Vec<PendingFile>,
     ) {
         let nonce = yapfast_discord::message::nonce();
+        let offline = matches!(discord.snapshots().borrow().status, Status::Offline(_));
         self.sent.insert(nonce.clone());
         self.pending.push(Pending {
             nonce: nonce.clone(),
@@ -836,9 +865,16 @@ impl OpenChannel {
             reply,
             options,
             files,
-            failed: false,
+            state: if offline {
+                PendingState::Waiting
+            } else {
+                PendingState::Sending
+            },
+            auto_retries: 0,
         });
-        self.start_send(discord, done, &nonce);
+        if !offline {
+            self.start_send(discord, done, &nonce);
+        }
     }
 
     fn start_send(&mut self, discord: &Discord, done: &UnboundedSender<Done>, nonce: &str) {
@@ -849,7 +885,7 @@ impl OpenChannel {
         else {
             return;
         };
-        pending.failed = false;
+        pending.state = PendingState::Sending;
         let (discord, done) = (discord.clone(), done.clone());
         let (room, guild, channel) = (self.room.clone(), self.guild.clone(), self.channel.clone());
         let (nonce, body, reply, options) = (
@@ -874,7 +910,12 @@ impl OpenChannel {
                 let mut read = Vec::with_capacity(files.len());
                 for file in files {
                     let spoiler = file.spoiler;
-                    let (name, data) = crate::upload_media::prepare_upload(&file).await?;
+                    let (name, data) = crate::upload_media::prepare_upload(&file)
+                        .await
+                        .map_err(|message| SendFailure {
+                            message,
+                            recoverable: false,
+                        })?;
                     read.push((upload_name(&name, spoiler), data));
                 }
                 let sending = yapfast_discord::api::Sending {
@@ -886,7 +927,10 @@ impl OpenChannel {
                 discord
                     .send(&guild, &channel, &body, sending, read)
                     .await
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| SendFailure {
+                        recoverable: is_recoverable_send_error(&error),
+                        message: error.to_string(),
+                    })
             }
             .await;
             let _ = done.send(Done::Sent {
@@ -897,33 +941,64 @@ impl OpenChannel {
         });
     }
 
-    pub fn sent(&mut self, nonce: &str, result: Result<Message, String>) -> Option<String> {
-        match result {
+    pub fn sent(
+        &mut self,
+        nonce: &str,
+        result: Result<Message, impl Into<SendFailure>>,
+    ) -> Option<String> {
+        match result.map_err(Into::into) {
             Ok(message) => {
                 self.pending.retain(|pending| pending.nonce != nonce);
                 self.insert(message);
                 None
             }
-            Err(error) => {
+            Err(failure) => {
                 for pending in &mut self.pending {
                     if pending.nonce == nonce {
-                        pending.failed = true;
+                        if failure.recoverable && pending.auto_retries < MAX_AUTO_RETRIES {
+                            pending.state = PendingState::Waiting;
+                            pending.auto_retries += 1;
+                            return None;
+                        }
+                        pending.state = PendingState::Failed;
                     }
                 }
-                Some(error)
+                Some(failure.message)
             }
         }
     }
 
     pub fn retry(&mut self, discord: &Discord, done: &UnboundedSender<Done>, item: &str) {
         if let Some(nonce) = item.strip_prefix("n:")
-            && self
+            && let Some(pending) = self
                 .pending
-                .iter()
-                .any(|pending| pending.nonce == nonce && pending.failed)
+                .iter_mut()
+                .find(|pending| pending.nonce == nonce && pending.state != PendingState::Sending)
         {
+            pending.auto_retries = 0;
             self.start_send(discord, done, nonce);
         }
+    }
+
+    /// Re-sends queued messages waiting after a network drop.
+    pub(super) fn retry_waiting(
+        &mut self,
+        discord: &Discord,
+        done: &UnboundedSender<Done>,
+    ) -> bool {
+        let nonces: Vec<String> = self
+            .pending
+            .iter()
+            .filter(|pending| pending.state == PendingState::Waiting)
+            .map(|pending| pending.nonce.clone())
+            .collect();
+        if nonces.is_empty() {
+            return false;
+        }
+        for nonce in nonces {
+            self.start_send(discord, done, &nonce);
+        }
+        true
     }
 
     /// Clears a failed attachment preview and requests it again.
@@ -960,11 +1035,13 @@ impl OpenChannel {
         }
     }
 
-    /// Drops a message that failed to send; one still sending may arrive anyway.
+    /// Drops a message that is waiting or failed to send; one still sending
+    /// may arrive anyway.
     pub fn cancel(&mut self, item: &str) -> bool {
         let count = self.pending.len();
         self.pending.retain(|pending| {
-            !(Some(pending.nonce.as_str()) == item.strip_prefix("n:") && pending.failed)
+            !(Some(pending.nonce.as_str()) == item.strip_prefix("n:")
+                && pending.state != PendingState::Sending)
         });
         self.pending.len() != count
     }
@@ -1731,10 +1808,10 @@ impl OpenChannel {
                 mentions,
                 formatted: true,
                 own: true,
-                delivery: if pending.failed {
-                    Delivery::Failed
-                } else {
-                    Delivery::Sending
+                delivery: match pending.state {
+                    PendingState::Sending => Delivery::Sending,
+                    PendingState::Waiting => Delivery::Waiting,
+                    PendingState::Failed => Delivery::Failed,
                 },
                 reply: pending.reply.as_ref().and_then(|id| {
                     let original = self.message(id.parse().unwrap_or_default())?;
@@ -2264,5 +2341,14 @@ fn change(messages: &mut BTreeMap<u64, Message>, channel: &str, event: &Live) ->
             Some(order)
         }
         _ => None,
+    }
+}
+
+/// Whether a message send error reflects a temporary network or server issue
+/// rather than a permanent refusal (permissions, validation, or auth).
+pub(super) fn is_recoverable_send_error(error: &anyhow::Error) -> bool {
+    match error.downcast_ref::<Refused>() {
+        Some(refused) => refused.transient(),
+        None => true,
     }
 }

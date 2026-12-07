@@ -49,6 +49,15 @@ pub const FIELD_WIDTH: f32 = 255.0;
 /// reacted); the first three are on its hover bar.
 pub const QUICK: usize = 4;
 
+/// Width measurements of a menu's main panel, opened submenus, and open side
+/// panel, computed lazily on first display: the words don't change while open.
+#[derive(Default)]
+pub struct MenuFits {
+    root: std::cell::OnceCell<f32>,
+    subs: std::cell::RefCell<Vec<Option<f32>>>,
+    side: std::cell::Cell<Option<f32>>,
+}
+
 /// An open context menu.
 pub struct Menu {
     pub at: Point,
@@ -90,9 +99,10 @@ pub struct Menu {
     /// How far down its rows are scrolled, when it's taller than the
     /// window: a submenu opens beside its row where it shows.
     pub scrolled: f32,
-    /// How wide its rows need it, and each row's submenu, measured once
-    /// as it first shows: the words don't change while it's open.
-    pub fits: std::cell::OnceCell<Vec<f32>>,
+    /// How wide its rows need it, each submenu, and any side panel,
+    /// measured lazily as each first shows: the words don't change while
+    /// it's open.
+    pub fits: MenuFits,
     /// The window it shows in and that window's room, for a menu opened
     /// in a call's pop-out (`call::popout`); none in Yapfast's own.
     pub window: Option<(iced::window::Id, Size)>,
@@ -138,10 +148,8 @@ impl Menu {
     /// more room, and narrowing back as it folds.
     fn fit_folding(&self, open: f32) -> f32 {
         let own = self.fit(None);
-        let fits = self.fits.get().map(Vec::as_slice).unwrap_or_default();
         let list = |row: Option<usize>| {
-            row.and_then(|row| fits.get(row + 1))
-                .filter(|fit| **fit > 0.0)
+            row.and_then(|row| self.sub_fit(row))
                 .map_or(own, |fit| (fit + LIST_INDENT).max(own))
         };
         let (opening, closing) = (list(self.sub), list(self.closing));
@@ -162,6 +170,13 @@ impl Menu {
         }
     }
 
+    /// Closes any open side panel and drops its cached width.
+    fn clear_side(&mut self) {
+        self.side = None;
+        self.side_lit = None;
+        self.fits.side.set(None);
+    }
+
     /// Opens row `index`'s list under it, folding up the one open, or
     /// folds it up if it's the one open.
     fn toggle(&mut self, index: usize) {
@@ -175,28 +190,41 @@ impl Menu {
         }
         self.moved = Some(now);
         self.sub_lit = None;
-        self.side = None;
-        self.side_lit = None;
+        self.clear_side();
         self.lit = Some(index);
+    }
+
+    /// Raw measured width of row `sub`'s submenu (`None` when absent or empty).
+    fn sub_fit(&self, sub: usize) -> Option<f32> {
+        let row = self.rows.get(sub)?;
+        if row.submenu.is_empty() {
+            return None;
+        }
+        let mut subs = self.fits.subs.borrow_mut();
+        if subs.len() < self.rows.len() {
+            subs.resize(self.rows.len(), None);
+        }
+        let width = *subs
+            .get_mut(sub)?
+            .get_or_insert_with(|| fit(&row.submenu, ticks(&row.submenu)));
+        Some(width)
     }
 
     /// How wide the menu (`None`) or row `sub`'s submenu shows.
     fn fit(&self, sub: Option<usize>) -> f32 {
-        let fits = self.fits.get_or_init(|| {
-            std::iter::once(fit(&self.rows, self.slot()))
-                .chain(self.rows.iter().map(|row| {
-                    if row.submenu.is_empty() {
-                        0.0
-                    } else {
-                        fit(&row.submenu, ticks(&row.submenu))
-                    }
-                }))
-                .collect()
-        });
         match sub {
-            None => fits[0].max(self.width),
-            Some(sub) => fits.get(sub + 1).copied().unwrap_or(0.0).max(SUB_WIDTH),
+            None => (*self.fits.root.get_or_init(|| fit(&self.rows, self.slot()))).max(self.width),
+            Some(sub) => self.sub_fit(sub).unwrap_or(0.0).max(SUB_WIDTH),
         }
+    }
+
+    /// How wide the open side panel shows, cached while it stays open.
+    fn side_fit(&self, side: &[MenuRow]) -> f32 {
+        self.fits.side.get().unwrap_or_else(|| {
+            let width = fit(side, ticks(side)).max(SUB_WIDTH);
+            self.fits.side.set(Some(width));
+            width
+        })
     }
 
     pub fn anchor(mut self, anchor: Anchor) -> Self {
@@ -518,8 +546,8 @@ pub fn update(app: &mut App, event: Event) -> Task<Message> {
                     .filter(|side| !side.is_empty())
             {
                 menu.sub_lit = Some(index);
+                menu.clear_side();
                 menu.side = Some((index, side));
-                menu.side_lit = None;
             }
             Task::none()
         }
@@ -748,7 +776,10 @@ pub fn menu_apps_sync(app: &mut App) -> Task<Message> {
     menu.rows.insert(at, apps);
     menu.apps_due = false;
     // Rows after it moved down one.
-    for index in [&mut menu.lit, &mut menu.sub].into_iter().flatten() {
+    for index in [&mut menu.lit, &mut menu.sub, &mut menu.closing]
+        .into_iter()
+        .flatten()
+    {
         if *index >= at {
             *index += 1;
         }
@@ -775,8 +806,7 @@ pub fn menu_light(app: &mut App, index: usize) -> Task<Message> {
         if menu.sub != Some(index) {
             menu.sub = opens.then_some(index);
             menu.sub_lit = None;
-            menu.side = None;
-            menu.side_lit = None;
+            menu.clear_side();
         }
     }
     Task::none()
@@ -816,8 +846,7 @@ pub fn choose(app: &mut App, index: usize) -> Task<Message> {
             None => {
                 if let Some(menu) = &mut app.win.menu {
                     if menu.sub != Some(index) {
-                        menu.side = None;
-                        menu.side_lit = None;
+                        menu.clear_side();
                     }
                     menu.sub = Some(index);
                     menu.lit = Some(index);
@@ -844,7 +873,8 @@ pub fn choose_sub(app: &mut App, index: usize) -> Task<Message> {
     if let crate::controls::Check::Box(ticked) = row.check {
         if let Some(menu) = &mut app.win.menu
             && let Some(sub) = menu.sub
-            && let Some(row) = menu.rows[sub].submenu.get_mut(index)
+            && let Some(sub_row) = menu.rows.get_mut(sub)
+            && let Some(row) = sub_row.submenu.get_mut(index)
         {
             row.check = crate::controls::Check::Box(!ticked);
         }
@@ -855,13 +885,14 @@ pub fn choose_sub(app: &mut App, index: usize) -> Task<Message> {
     if folds(&app.layout)
         && let Some(menu) = &mut app.win.menu
         && let Some(sub) = menu.sub
-        && ticks(&menu.rows[sub].submenu)
+        && let Some(sub_row) = menu.rows.get_mut(sub)
+        && ticks(&sub_row.submenu)
         && matches!(
             row.check,
             crate::controls::Check::Current | crate::controls::Check::None
         )
     {
-        for (at, shown) in menu.rows[sub].submenu.iter_mut().enumerate() {
+        for (at, shown) in sub_row.submenu.iter_mut().enumerate() {
             if matches!(
                 shown.check,
                 crate::controls::Check::Current | crate::controls::Check::None
@@ -873,8 +904,9 @@ pub fn choose_sub(app: &mut App, index: usize) -> Task<Message> {
                 };
             }
         }
-        if menu.rows[sub].subtitle.is_some() {
-            menu.rows[sub].subtitle = Some(row.label.clone());
+        if sub_row.subtitle.is_some() {
+            sub_row.subtitle = Some(row.label.clone());
+            menu.fits.root = Default::default();
         }
         return carry_out(app, &row, None, true);
     }
@@ -904,7 +936,9 @@ pub fn choose_side(app: &mut App, index: usize) -> Task<Message> {
     {
         match row.check {
             crate::controls::Check::Box(ticked) => {
-                rows[index].check = crate::controls::Check::Box(!ticked);
+                if let Some(shown) = rows.get_mut(index) {
+                    shown.check = crate::controls::Check::Box(!ticked);
+                }
             }
             crate::controls::Check::Current | crate::controls::Check::None
                 if matches!(
@@ -924,10 +958,10 @@ pub fn choose_side(app: &mut App, index: usize) -> Task<Message> {
                         };
                     }
                 }
+                menu.fits.side.set(None);
             }
             _ => {
-                menu.side = None;
-                menu.side_lit = None;
+                menu.clear_side();
             }
         }
     }
@@ -1330,8 +1364,7 @@ pub fn menu_key(app: &mut App, key: &keyboard::Key, named: Option<key::Named>) -
                 }
             }
             Some(key::Named::ArrowLeft | key::Named::Escape) => {
-                menu.side = None;
-                menu.side_lit = None;
+                menu.clear_side();
             }
             _ => {}
         }
@@ -1341,19 +1374,21 @@ pub fn menu_key(app: &mut App, key: &keyboard::Key, named: Option<key::Named>) -
         return fold_key(app, named);
     }
     // In a submenu the keys move through its rows.
-    if let Some(sub) = menu.sub {
-        let rows = &menu.rows[sub].submenu;
+    if let Some(sub) = menu.sub
+        && let Some(sub_row) = menu.rows.get(sub)
+    {
+        let rows = &sub_row.submenu;
         if let Some(lit) = menu.sub_lit {
             match named {
                 Some(key::Named::ArrowDown | key::Named::Tab) => {
                     menu.sub_lit = step(rows, lit + 1, 1).or(Some(lit));
                 }
-                Some(key::Named::ArrowUp) => {
+                Some(key::Named::ArrowUp) if !rows.is_empty() => {
                     let count = rows.len();
                     menu.sub_lit = step(rows, lit + count - 1, count - 1).or(Some(lit));
                 }
                 Some(key::Named::Home) => menu.sub_lit = step(rows, 0, 1),
-                Some(key::Named::End) => {
+                Some(key::Named::End) if !rows.is_empty() => {
                     let count = rows.len();
                     menu.sub_lit = step(rows, count - 1, count - 1);
                 }
@@ -1366,7 +1401,7 @@ pub fn menu_key(app: &mut App, key: &keyboard::Key, named: Option<key::Named>) -
             }
             if menu.sub == Some(sub)
                 && menu.sub_lit != Some(lit)
-                && menu.rows[sub].opens_roles()
+                && menu.rows.get(sub).is_some_and(MenuRow::opens_roles)
                 && let Some(index) = menu.sub_lit
             {
                 return iced_runtime::task::widget(RevealRole(index));
@@ -1400,10 +1435,13 @@ pub fn menu_key(app: &mut App, key: &keyboard::Key, named: Option<key::Named>) -
             let Some(lit) = lit else {
                 return Task::none();
             };
-            if !rows[lit].submenu.is_empty() && !rows[lit].disabled {
+            if let Some(row) = rows.get(lit)
+                && !row.submenu.is_empty()
+                && !row.disabled
+            {
                 menu.sub = Some(lit);
-                menu.sub_lit = step(&rows[lit].submenu, 0, 1);
-                if rows[lit].opens_roles()
+                menu.sub_lit = step(&row.submenu, 0, 1);
+                if row.opens_roles()
                     && let Some(index) = menu.sub_lit
                 {
                     return iced_runtime::task::widget(RevealRole(index));
@@ -1431,12 +1469,16 @@ fn fold_key(app: &mut App, named: Option<key::Named>) -> Task<Message> {
         return Task::none();
     }
     // In the open list.
-    if let (Some(sub), Some(lit)) = (menu.sub, menu.sub_lit) {
-        let rows = &menu.rows[sub].submenu;
+    if let (Some(sub), Some(lit)) = (menu.sub, menu.sub_lit)
+        && let Some(sub_row) = menu.rows.get(sub)
+    {
+        let rows = &sub_row.submenu;
         let last = rows.len().saturating_sub(1);
         match named {
             Some(key::Named::ArrowDown | key::Named::Tab) => {
-                match (lit + 1..rows.len()).find(|&at| !rows[at].disabled) {
+                match (lit.saturating_add(1)..rows.len())
+                    .find(|&at| rows.get(at).is_some_and(|row| !row.disabled))
+                {
                     Some(next) => menu.sub_lit = Some(next),
                     None => {
                         menu.sub_lit = None;
@@ -1444,13 +1486,18 @@ fn fold_key(app: &mut App, named: Option<key::Named>) -> Task<Message> {
                     }
                 }
             }
-            Some(key::Named::ArrowUp) => match (0..lit).rev().find(|&at| !rows[at].disabled) {
-                Some(before) => menu.sub_lit = Some(before),
-                None => {
-                    menu.sub_lit = None;
-                    menu.lit = Some(sub);
+            Some(key::Named::ArrowUp) => {
+                match (0..lit.min(rows.len()))
+                    .rev()
+                    .find(|&at| rows.get(at).is_some_and(|row| !row.disabled))
+                {
+                    Some(before) => menu.sub_lit = Some(before),
+                    None => {
+                        menu.sub_lit = None;
+                        menu.lit = Some(sub);
+                    }
                 }
-            },
+            }
             Some(key::Named::Home) => menu.sub_lit = step(rows, 0, 1),
             Some(key::Named::End) => menu.sub_lit = step(rows, last, last.max(1)),
             Some(key::Named::Enter | key::Named::Space) => return choose_sub(app, lit),
@@ -1465,7 +1512,8 @@ fn fold_key(app: &mut App, named: Option<key::Named>) -> Task<Message> {
             // From an open list's row into its list.
             if let Some(sub) = menu.sub
                 && lit == Some(sub)
-                && let Some(first) = step(&menu.rows[sub].submenu, 0, 1)
+                && let Some(sub_row) = menu.rows.get(sub)
+                && let Some(first) = step(&sub_row.submenu, 0, 1)
             {
                 menu.sub_lit = Some(first);
                 menu.lit = None;
@@ -1479,8 +1527,10 @@ fn fold_key(app: &mut App, named: Option<key::Named>) -> Task<Message> {
             // Up into the open list above, from the row after it.
             match menu.sub {
                 Some(sub) if before == Some(sub) && lit != Some(sub) => {
-                    let rows = &menu.rows[sub].submenu;
-                    menu.sub_lit = (0..rows.len()).rev().find(|&at| !rows[at].disabled);
+                    if let Some(sub_row) = menu.rows.get(sub) {
+                        let rows = &sub_row.submenu;
+                        menu.sub_lit = (0..rows.len()).rev().find(|&at| !rows[at].disabled);
+                    }
                     menu.lit = menu.sub_lit.is_none().then_some(sub);
                 }
                 _ => menu.lit = before,
@@ -1490,8 +1540,9 @@ fn fold_key(app: &mut App, named: Option<key::Named>) -> Task<Message> {
         Some(key::Named::End) => menu.lit = step(&menu.rows, count - 1, count - 1),
         Some(key::Named::ArrowRight) => {
             if let Some(lit) = lit
-                && !menu.rows[lit].submenu.is_empty()
-                && !menu.rows[lit].disabled
+                && let Some(row) = menu.rows.get(lit)
+                && !row.submenu.is_empty()
+                && !row.disabled
                 && menu.sub != Some(lit)
             {
                 menu.toggle(lit);
@@ -1727,7 +1778,7 @@ impl<'a> View<'a> {
                 .on_scroll(|viewport| Message::Menu(Event::Scrolled(viewport.absolute_offset().y)))
                 .style(crate::style::scrollbar(theme)),
         )
-        .max_height(self.room().height - 2.0 * MENU_MARGIN)
+        .max_height((self.room().height - 2.0 * MENU_MARGIN).max(0.0))
         .style(move |_| container::Style {
             shadow,
             ..Default::default()
@@ -1735,9 +1786,11 @@ impl<'a> View<'a> {
         let mut place = Place::new(opaque(panel), menu.at, MENU_MARGIN).anchor(menu.anchor);
         if folding {
             // A list's row's own choices, beside the menu level with it.
-            if let (Some(sub), Some(child), Some((at, side))) = (menu.sub, sub_child, &menu.side) {
+            if let (Some(sub), Some(child), Some((at, side))) = (menu.sub, sub_child, &menu.side)
+                && let Some(sub_row) = menu.rows.get(sub)
+            {
                 let mut path = self.rows_path();
-                let entries = &menu.rows[sub].submenu;
+                let entries = &sub_row.submenu;
                 let lines = entries
                     .iter()
                     .take(*at + 1)
@@ -1829,10 +1882,12 @@ impl<'a> View<'a> {
 
     /// The open submenu: its rows, beside the row that opened it.
     fn submenu_view(self, menu: &'a Menu, sub: usize) -> Element<'a, Message> {
+        let Some(parent) = menu.rows.get(sub) else {
+            return Space::new().into();
+        };
         let theme = self.cx.look.theme;
         let surface = yapfast_core::themes::package::art::ArtSurface::Menu;
         let decorated = self.cx.themes.decorates(&theme.id, surface);
-        let parent = &menu.rows[sub];
         let roles = parent.opens_roles();
         let entries = &parent.submenu;
         let slot = ticks(entries);
@@ -1936,7 +1991,7 @@ impl<'a> View<'a> {
                 .on_enter(Message::Menu(Event::SideLight(index))),
             );
         }
-        let width = fit(side, side_slot).max(SUB_WIDTH);
+        let width = menu.side_fit(side);
         let decorated = self.cx.themes.decorates(
             &theme.id,
             yapfast_core::themes::package::art::ArtSurface::Menu,
@@ -1959,8 +2014,11 @@ impl<'a> View<'a> {
         shown: f32,
         live: bool,
     ) -> Element<'a, Message> {
+        let Some(sub_row) = menu.rows.get(sub) else {
+            return Space::new().into();
+        };
         let theme = self.cx.look.theme;
-        let entries = &menu.rows[sub].submenu;
+        let entries = &sub_row.submenu;
         let slot = ticks(entries);
         let mut rows = column![];
         let mut full = 0.0;

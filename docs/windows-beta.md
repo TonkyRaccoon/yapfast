@@ -89,17 +89,16 @@ each device by its endpoint id (`{0.0.0.00000000}.{…}` for speakers,
 by that id; none is the console default. Go Live's sound is in
 [Go Live on Windows](#go-live-on-windows).
 
-Microphones open in raw mode (`AUDCLNT_STREAMOPTIONS_RAW`, through
-`IAudioClient2::SetClientProperties`), which skips the effects Windows and the
-sound driver run on them: what Sound settings calls "device default effects"
-or "audio enhancements", often the driver's own noise suppression or
-beamforming. Under Yapfast's suppressor they muffled a voice that Discord's
-client left clear. A device without raw mode opens with its effects. Settings ›
-Voice's "Let Windows process your microphone in Discord calls"
-(`windows_microphone_effects`, off unless turned on, shown on Windows only)
-keeps them, for a laptop microphone that needs its driver's beamforming; a
-call's microphone opens again within 2 s of the switch. Matrix calls record
-through LiveKit's WebRTC, which opens the microphone itself, with the effects.
+Microphones open with the communications category (`AudioCategory_Communications`)
+and keep Windows and driver audio effects enabled by default, matching LiveKit
+and WebRTC. Settings › Voice's "Let Windows process your microphone in Discord
+calls" (`windows_microphone_effects`, on unless turned off, shown on Windows
+only) can turn them off to open in raw mode (`AUDCLNT_STREAMOPTIONS_RAW`,
+through `IAudioClient2::SetClientProperties`), falling back to effects if raw
+mode is refused; a call's microphone opens again within 2 s of the switch.
+WebRTC's Windows device module reports "Default - …" and "Default Communication
+- …" with the underlying endpoint's GUID, so Yapfast stores logical default ids
+for those entries so they continue following Windows default device changes.
 
 A Discord call's threads join MMCSS tasks, the microphone's "Audio" and the
 call's and speakers' "Pro Audio", and while the call goes on the process opts

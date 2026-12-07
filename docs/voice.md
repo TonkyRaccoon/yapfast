@@ -7,7 +7,8 @@ starts muted and turns the microphone on as the call connects, unless Settings
 mute, deafen, audio devices and Leave. A caret beside mute and beside deafen
 opens a menu, as Vesktop's: the input or output device chosen, which a click
 opens into the list of devices in place, the microphone or speaker volume
-(the same as Settings › Voice & video, saved as the slider is let go), and a
+(the same as Settings › Voice & video, saved as the slider is let go), any
+saved quick audio presets (`PRESETS`, stored in `layout.json`), and a
 way into the voice settings. The input menu adds the microphone's level, and
 with Discord linked, its noise suppression. Deafen also mutes the microphone,
 and undeafening leaves the mute as it was before, as Discord's client does:

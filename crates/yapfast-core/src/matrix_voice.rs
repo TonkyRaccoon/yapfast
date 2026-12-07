@@ -30,8 +30,8 @@ use crate::{
     matrix_video::{Filming, Watching},
     session::SessionLease,
     voice::{
-        CameraPhase, Chosen, Command, Participant, Phase, State, audio, collect_devices, device_id,
-        devices, said,
+        CameraPhase, Chosen, Command, Participant, Phase, State, audio, collect_devices, devices,
+        listed_device_id, said,
     },
 };
 
@@ -257,8 +257,9 @@ fn call_options(room: &Room) -> Result<CallOptions> {
 fn use_microphone(audio: &PlatformAudio, id: &str) -> Result<()> {
     let index = audio
         .recording_devices()
-        .find(|device| device_id(device.id.as_str(), &device.name) == id)
-        .and_then(|device| u16::try_from(device.index).ok())
+        .enumerate()
+        .find(|(index, device)| listed_device_id(*index, device.id.as_str(), &device.name) == id)
+        .and_then(|(_, device)| u16::try_from(device.index).ok())
         .context("Selected microphone is unavailable. Choose another device.")?;
     let runtime = LkRuntime::instance();
     let factory = runtime.pc_factory();
@@ -276,8 +277,9 @@ fn use_microphone(audio: &PlatformAudio, id: &str) -> Result<()> {
 fn use_speakers(audio: &PlatformAudio, id: &str) -> Result<()> {
     let index = audio
         .playout_devices()
-        .find(|device| device_id(device.id.as_str(), &device.name) == id)
-        .and_then(|device| u16::try_from(device.index).ok())
+        .enumerate()
+        .find(|(index, device)| listed_device_id(*index, device.id.as_str(), &device.name) == id)
+        .and_then(|(_, device)| u16::try_from(device.index).ok())
         .context("Selected speakers are unavailable. Choose another device.")?;
     let runtime = LkRuntime::instance();
     let factory = runtime.pc_factory();

@@ -26,11 +26,11 @@ use windows::{
                 AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY, AUDCLNT_BUFFERFLAGS_SILENT,
                 AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
                 AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-                AUDCLNT_STREAMOPTIONS_RAW, AudioCategory_Other, AudioClientProperties,
-                DEVICE_STATE_ACTIVE, EDataFlow, IAudioCaptureClient, IAudioClient, IAudioClient2,
-                IAudioRenderClient, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator,
-                WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0, eCapture, eConsole,
-                eRender,
+                AUDCLNT_STREAMOPTIONS, AUDCLNT_STREAMOPTIONS_RAW, AudioCategory_Communications,
+                AudioClientProperties, DEVICE_STATE_ACTIVE, EDataFlow, IAudioCaptureClient,
+                IAudioClient, IAudioClient2, IAudioRenderClient, IMMDevice, IMMDeviceEnumerator,
+                MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0,
+                eCapture, eCommunications, eConsole, eRender,
             },
             KernelStreaming::{
                 KSDATAFORMAT_SUBTYPE_PCM, SPEAKER_FRONT_CENTER, SPEAKER_FRONT_LEFT,
@@ -52,7 +52,7 @@ use windows::{
 };
 
 use super::Format;
-use crate::voice::NAMED;
+use crate::voice::{NAMED, NAMED_COMM};
 
 /// A thread's place in an MMCSS task, given back as it ends.
 struct Mmcss(HANDLE);
@@ -195,11 +195,15 @@ fn device(id: Option<&str>, flow: EDataFlow) -> Result<IMMDevice> {
         let enumerator: IMMDeviceEnumerator =
             CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
                 .context("no audio device service")?;
-        // Ids made from a name come from PulseAudio, not from here.
-        match id.filter(|id| !id.starts_with(NAMED)) {
-            None => enumerator
-                .GetDefaultAudioEndpoint(flow, eConsole)
-                .context("no default device"),
+        let default_endpoint = |role| {
+            enumerator
+                .GetDefaultAudioEndpoint(flow, role)
+                .context("no default device")
+        };
+        match id {
+            Some(id) if id.starts_with(NAMED_COMM) => default_endpoint(eCommunications),
+            None => default_endpoint(eConsole),
+            Some(id) if id.starts_with(NAMED) => default_endpoint(eConsole),
             Some(id) => {
                 let device = enumerator
                     .GetDevice(&HSTRING::from(id))
@@ -285,33 +289,67 @@ unsafe impl Send for Stream {}
 
 impl Stream {
     fn open(device: &IMMDevice, format: Format, buffer: Duration) -> Result<Self> {
-        // SAFETY: a plain COM call.
-        let client =
-            unsafe { device.Activate(CLSCTX_ALL, None) }.context("the device refused a stream")?;
-        Self::initialize(client, format, buffer, 0)
+        Self::open_with(device, format, buffer, None)
     }
 
-    /// As [`Self::open`], skipping the device's effects where it can, or
-    /// with them where it can't.
-    fn open_raw(device: &IMMDevice, format: Format, buffer: Duration) -> Result<Self> {
-        let raw = AudioClientProperties {
+    /// Opens a capture stream with communications properties, skipping the
+    /// device's effects when `raw` is true, and falling back cleanly if raw
+    /// mode or communications properties are refused.
+    fn open_capture(
+        device: &IMMDevice,
+        format: Format,
+        buffer: Duration,
+        raw: bool,
+    ) -> Result<Self> {
+        let properties = |raw| AudioClientProperties {
             cbSize: size_of::<AudioClientProperties>() as u32,
             bIsOffload: false.into(),
-            eCategory: AudioCategory_Other,
-            Options: AUDCLNT_STREAMOPTIONS_RAW,
+            eCategory: AudioCategory_Communications,
+            Options: if raw {
+                AUDCLNT_STREAMOPTIONS_RAW
+            } else {
+                AUDCLNT_STREAMOPTIONS::default()
+            },
         };
-        // SAFETY: plain COM calls; the properties outlive the call.
-        let client = unsafe { device.Activate::<IAudioClient2>(CLSCTX_ALL, None) }
-            .and_then(|client| unsafe { client.SetClientProperties(&raw) }.map(|()| client))
-            .context("no raw mode")
-            .and_then(|client| Self::initialize(client.into(), format, buffer, 0));
-        client.or_else(|error| {
-            tracing::debug!(
-                error = format!("{error:#}"),
-                "opening with the device's effects"
-            );
-            Self::open(device, format, buffer)
-        })
+        if raw {
+            if let Ok(stream) = Self::open_with(device, format, buffer, Some(properties(true))) {
+                return Ok(stream);
+            }
+            tracing::debug!("raw mode unavailable; opening with the device's effects");
+        }
+        Self::open_with(device, format, buffer, Some(properties(false)))
+            .or_else(|_| Self::open(device, format, buffer))
+    }
+
+    fn open_with(
+        device: &IMMDevice,
+        format: Format,
+        buffer: Duration,
+        properties: Option<AudioClientProperties>,
+    ) -> Result<Self> {
+        let activate = || -> Result<IAudioClient> {
+            if let Some(properties) = &properties {
+                // SAFETY: plain COM calls; `properties` outlives SetClientProperties.
+                let client = unsafe { device.Activate::<IAudioClient2>(CLSCTX_ALL, None) }
+                    .context("the device refused a stream")?;
+                // SAFETY: `properties` is sized and initialized for SetClientProperties.
+                unsafe { client.SetClientProperties(properties) }
+                    .context("the device refused stream properties")?;
+                Ok(client.into())
+            } else {
+                // SAFETY: a plain COM call.
+                unsafe { device.Activate(CLSCTX_ALL, None) }.context("the device refused a stream")
+            }
+        };
+        let client = activate()?;
+        match Self::initialize(client, format, buffer, 0) {
+            Ok(stream) => Ok(stream),
+            Err(_) if !buffer.is_zero() => {
+                let retry = activate()?;
+                Self::initialize(retry, format, Duration::ZERO, 0)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// Starts `client` as a stream, with `flags` besides the usual ones.
@@ -445,6 +483,11 @@ impl Output {
             }
             rest = &rest[length..];
         }
+        // Start playback once data is queued so short bursts do not sit unplayed
+        // waiting for the full queue capacity.
+        if !self.stream.running && self.stream.padding()? > 0 {
+            self.stream.start()?;
+        }
         Ok(())
     }
 
@@ -509,11 +552,8 @@ impl Input {
         let device =
             device(microphone, eCapture).context("this microphone is no longer connected")?;
         let buffer = (fragment * 4).max(RECORDING);
-        let mut stream = if super::windows_effects() {
-            Stream::open(&device, format, buffer)?
-        } else {
-            Stream::open_raw(&device, format, buffer)?
-        };
+        let mut stream =
+            Stream::open_capture(&device, format, buffer, !super::windows_effects())?;
         // SAFETY: an initialized client.
         let capture = unsafe { stream.client.GetService::<IAudioCaptureClient>() }?;
         let left = Vec::with_capacity(stream.buffer as usize * format.frame_bytes());

@@ -838,18 +838,35 @@ pub(crate) fn audio() -> Result<PlatformAudio> {
 pub(crate) fn collect_devices(audio: &PlatformAudio, state: &mut State) {
     state.microphones = audio
         .recording_devices()
-        .map(|device| Device {
-            id: device_id(device.id.as_str(), &device.name),
+        .enumerate()
+        .map(|(index, device)| Device {
+            id: listed_device_id(index, device.id.as_str(), &device.name),
             name: device.name,
         })
         .collect();
     state.speakers = audio
         .playout_devices()
-        .map(|device| Device {
-            id: device_id(device.id.as_str(), &device.name),
+        .enumerate()
+        .map(|(index, device)| Device {
+            id: listed_device_id(index, device.id.as_str(), &device.name),
             name: device.name,
         })
         .collect();
+}
+
+/// Logical id for an enumerated device. On Windows, WebRTC's synthetic default
+/// entries carry the underlying endpoint's GUID, which would pin that device
+/// instead of following system default changes and collide in the UI list.
+pub(crate) fn listed_device_id(index: usize, guid: &str, name: &str) -> String {
+    if cfg!(windows) {
+        if index == 0 && name.starts_with("Default - ") {
+            return format!("{NAMED}default: {name}");
+        }
+        if index == 1 && name.starts_with("Default Communication - ") {
+            return format!("{NAMED_COMM}{name}");
+        }
+    }
+    device_id(guid, name)
 }
 
 /// WebRTC's PulseAudio devices have no GUID, and LiveKit selects only by GUID,
@@ -865,6 +882,8 @@ pub(crate) fn device_id(guid: &str, name: &str) -> String {
 
 /// Marks a device id made from the device's name.
 pub const NAMED: &str = "name:";
+/// Marks Windows' default communications device in `devices.json`.
+pub const NAMED_COMM: &str = "name:default-comm: ";
 
 /// What the voice panel says for `error`. Yapfast's own messages are
 /// sentences and show as they are; a library's or the system's words, such
@@ -944,6 +963,17 @@ mod tests {
     fn devices_without_a_guid_are_known_by_name_and_choices_stay_on_disk() {
         assert_eq!(device_id("", "Null Output"), "name:Null Output");
         assert_eq!(device_id("{0.0.1}", "Speakers"), "{0.0.1}");
+        assert_eq!(listed_device_id(2, "{0.0.1}", "Speakers"), "{0.0.1}");
+        if cfg!(windows) {
+            assert_eq!(
+                listed_device_id(0, "{0.0.1}", "Default - Speakers"),
+                "name:default: Default - Speakers"
+            );
+            assert_eq!(
+                listed_device_id(1, "{0.0.1}", "Default Communication - Speakers"),
+                "name:default-comm: Default Communication - Speakers"
+            );
+        }
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join(DEVICES);
         assert!(Chosen::read(&path).microphone.is_none());

@@ -57,7 +57,7 @@ mod stickers;
 
 pub use channels::Channels;
 pub use commands::{command, finished, live};
-pub use open_channel::{Load, OpenChannel};
+pub use open_channel::{Load, OpenChannel, SendFailure};
 
 /// Discord's message length limit without Nitro, in characters.
 pub const MAX_CHARS: usize = 2000;
@@ -117,7 +117,7 @@ pub enum Done {
     Sent {
         room: String,
         nonce: String,
-        result: Result<Message, String>,
+        result: Result<Message, SendFailure>,
     },
     Edited {
         room: String,
@@ -168,6 +168,8 @@ pub(crate) enum Wake {
     Live(Option<Result<Live, RecvError>>),
     Finished(Done),
     TypingExpired,
+    /// Time to resend messages waiting after a transient network error.
+    RetryWaiting,
     /// Time to put changed channels on disk.
     Save,
     Video(crate::playback::Wake),
@@ -187,6 +189,8 @@ pub(crate) struct Chat {
     finished: UnboundedReceiver<Done>,
     pictures: discord::Pictures,
     saving: tokio::time::Interval,
+    /// When the next automatic retry of queued messages should fire.
+    retry_deadline: Option<Instant>,
     /// The video playing in the open channel or the thread beside it.
     video: Option<crate::playback::Playback>,
     /// How loud the last video played, and whether muted: the next plays
@@ -239,6 +243,7 @@ impl Chat {
                 saving.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 saving
             },
+            retry_deadline: None,
             video: None,
             video_sound: (1.0, false),
             voice_message: None,
@@ -355,6 +360,21 @@ impl Chat {
             &self.done,
             events,
         );
+        self.schedule_retry();
+    }
+
+    fn schedule_retry(&mut self) {
+        if !self.online {
+            self.retry_deadline = None;
+            return;
+        }
+        let Some(attempts) = self.channels.next_retry_attempts() else {
+            self.retry_deadline = None;
+            return;
+        };
+        if self.retry_deadline.is_none() {
+            self.retry_deadline = Some(Instant::now() + retry_delay(attempts));
+        }
     }
 
     fn stop_video(&mut self, events: &UnboundedSender<Event>) {
@@ -506,12 +526,14 @@ impl Chat {
     /// Waits for Discord. Cancel safe: the chat actor handles what it returns.
     pub(crate) async fn wait(&mut self) -> Wake {
         let typing_deadline = self.channels.typing_deadline;
+        let retry_deadline = self.retry_deadline;
         tokio::select! {
             snapshot = changed(&mut self.states) => Wake::Snapshot(snapshot),
             event = next_live(&mut self.live) => Wake::Live(event),
             Some(finished) = self.finished.recv() => Wake::Finished(finished),
             _ = self.saving.tick() => Wake::Save,
-            () = wait_for_typing_expiry(typing_deadline) => Wake::TypingExpired,
+            () = wait_for_deadline(typing_deadline) => Wake::TypingExpired,
+            () = wait_for_deadline(retry_deadline) => Wake::RetryWaiting,
             wake = next_video(&mut self.video) => Wake::Video(wake),
             report = next_voice_message(&mut self.voice_message) => Wake::VoiceMessage(report),
         }
@@ -521,19 +543,23 @@ impl Chat {
         match wake {
             Wake::Snapshot(Some(snapshot)) => {
                 let online = snapshot.status == Status::Online;
+                let returned = online && !self.online;
                 // Live events stop with the connection: kept channels load
                 // their latest page again when opened, and messages sent
                 // while disconnected arrive with the open one's.
                 if !online && self.online {
                     self.channels.missed();
                 }
-                if online
-                    && !self.online
-                    && let Some(channel) = &mut self.channels.open
-                {
-                    channel.refresh(&self.discord, &self.done);
-                }
                 self.online = online;
+                if returned {
+                    self.retry_deadline = None;
+                    self.channels.retry_waiting(&self.discord, &self.done, events);
+                    if let Some(channel) = &mut self.channels.open {
+                        channel.refresh(&self.discord, &self.done);
+                    }
+                } else if !online {
+                    self.retry_deadline = None;
+                }
                 // Refresh collapsed messages and thread links when their snapshot data changes.
                 for channel in self
                     .channels
@@ -564,9 +590,17 @@ impl Chat {
                     &self.done,
                     events,
                 );
+                self.schedule_retry();
             }
             Wake::Save => self.channels.save(),
             Wake::TypingExpired => self.channels.expire_typing(Instant::now(), events),
+            Wake::RetryWaiting => {
+                self.retry_deadline = None;
+                if self.online {
+                    self.channels.retry_waiting(&self.discord, &self.done, events);
+                    self.schedule_retry();
+                }
+            }
             Wake::Video(wake) => {
                 if let Some(playback) = &mut self.video {
                     playback.handle(wake);
@@ -590,7 +624,14 @@ impl Chat {
     }
 }
 
-async fn wait_for_typing_expiry(deadline: Option<Instant>) {
+fn retry_delay(attempts: u8) -> Duration {
+    let secs = 2u64
+        .saturating_shl(u32::from(attempts.saturating_sub(1)))
+        .min(30);
+    Duration::from_secs(secs)
+}
+
+async fn wait_for_deadline(deadline: Option<Instant>) {
     match deadline {
         Some(deadline) => tokio::time::sleep_until(deadline.into()).await,
         None => std::future::pending().await,

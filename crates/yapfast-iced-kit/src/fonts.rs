@@ -100,7 +100,9 @@ fn update_alias(theme: Option<Option<&'static str>>) {
     }
     alias.shown = shown;
     cosmic_text::set_family_alias(shown.map(|family| (FAMILY, family)));
-    let mut fonts = font_system().write().expect("font system");
+    let mut fonts = font_system()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     // The fallback's matches are cached by what text asks for, which
     // doesn't change.
     let _ = fonts.raw().db_mut();
@@ -146,7 +148,9 @@ pub fn install(twemoji: &'static [u8]) {
     }
     db.set_sans_serif_family(FAMILY);
     let fallback = Fallback(&[FAMILY, TWEMOJI]);
-    let mut system = font_system().write().expect("font system");
+    let mut system = font_system()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     *system.raw() =
         cosmic_text::FontSystem::new_with_locale_and_db_and_fallback("en-US".into(), db, fallback);
 }
@@ -230,7 +234,7 @@ impl cosmic_text::Fallback for Fallback {
         let Some(language) = script_language(script) else {
             return &[];
         };
-        WANTED.lock().expect("wanted scripts").push(script);
+        lock_state(&WANTED).push(script);
         wake();
         std::slice::from_ref(alias(language))
     }
@@ -291,9 +295,16 @@ fn emoji_by_default(c: char) -> bool {
         | 0x1f250..=0x1f251 | 0x1f300..=0x1faff)
 }
 
+/// Locks a font-state mutex, recovering cleanly if another thread panicked.
+fn lock_state<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Has the window call [`load_wanted`].
 fn wake() {
-    if let Some(wake) = &*WAKE.lock().expect("font wake") {
+    if let Some(wake) = &*lock_state(&WAKE) {
         let _ = wake.unbounded_send(());
     }
 }
@@ -308,7 +319,7 @@ static CHOSEN: Mutex<Vec<(char, Option<&'static str>)>> = Mutex::new(Vec::new())
 /// before. ASCII is DM Sans's, and the characters shapers draw nothing for
 /// don't count.
 fn ask(cluster: &str, families: &mut Vec<&'static str>) -> bool {
-    let mut chosen = CHOSEN.lock().expect("chosen fonts");
+    let mut chosen = lock_state(&CHOSEN);
     let mut new = false;
     for c in cluster.chars().filter(|&c| needs_glyph(c)) {
         match chosen.binary_search_by_key(&c, |&(known, _)| known) {
@@ -326,10 +337,7 @@ fn ask(cluster: &str, families: &mut Vec<&'static str>) -> bool {
         }
     }
     if new {
-        MISSING
-            .lock()
-            .expect("missing clusters")
-            .push(cluster.into());
+        lock_state(&MISSING).push(cluster.into());
     }
     new
 }
@@ -354,7 +362,7 @@ static MISSING: Mutex<Vec<Box<str>>> = Mutex::new(Vec::new());
 /// string per language, at most the few dozen [`script_language`] names.
 fn alias(language: &'static str) -> &'static &'static str {
     static ALIASES: Mutex<Vec<(&'static str, &'static &'static str)>> = Mutex::new(Vec::new());
-    let mut aliases = ALIASES.lock().expect("aliases");
+    let mut aliases = lock_state(&ALIASES);
     if let Some((_, alias)) = aliases.iter().find(|(known, _)| *known == language) {
         return alias;
     }
@@ -374,12 +382,10 @@ static WAKE: Mutex<Option<mpsc::UnboundedSender<()>>> = Mutex::new(None);
 /// loaded on a blocking thread, as asking fontconfig runs a program.
 pub fn wakes() -> impl Stream<Item = ()> {
     let (wake, wakes) = mpsc::unbounded();
-    if !WANTED.lock().expect("wanted scripts").is_empty()
-        || !MISSING.lock().expect("missing clusters").is_empty()
-    {
+    if !lock_state(&WANTED).is_empty() || !lock_state(&MISSING).is_empty() {
         let _ = wake.unbounded_send(());
     }
-    *WAKE.lock().expect("font wake") = Some(wake);
+    *lock_state(&WAKE) = Some(wake);
     wakes.filter_map(|()| async {
         tokio::task::spawn_blocking(load_wanted)
             .await
@@ -501,13 +507,13 @@ fn language_font(language: &str) -> Option<(String, u32)> {
 pub fn load_wanted() -> bool {
     static TRIED: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
     let start = std::time::Instant::now();
-    let wanted = std::mem::take(&mut *WANTED.lock().expect("wanted scripts"));
+    let wanted = std::mem::take(&mut *lock_state(&WANTED));
     let mut languages = Vec::new();
     for script in wanted {
         let Some(language) = script_language(script) else {
             continue;
         };
-        let mut tried = TRIED.lock().expect("tried languages");
+        let mut tried = lock_state(&TRIED);
         if !tried.contains(&language) {
             tried.push(language);
             languages.push((script, language));
@@ -527,14 +533,16 @@ pub fn load_wanted() -> bool {
         }
     }
     let mut changed = !added.is_empty();
-    let clusters = std::mem::take(&mut *MISSING.lock().expect("missing clusters"));
+    let clusters = std::mem::take(&mut *lock_state(&MISSING));
     // A face chosen for a character of the same block before, or loaded
     // for a script just now, that has a cluster's characters too saves
     // asking the system.
     let reuse = |chars: &[char], blocks: &[u32]| {
-        let mut system = font_system().write().expect("font system");
+        let mut system = font_system()
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let db = system.raw().db();
-        let faces = FACES.lock().expect("chosen faces");
+        let faces = lock_state(&FACES);
         faces
             .iter()
             .filter(|(block, _)| blocks.contains(block))
@@ -589,7 +597,7 @@ fn settle(
     };
     let Some(family) = font_system()
         .write()
-        .expect("font system")
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .raw()
         .db()
         .face(id)
@@ -599,14 +607,14 @@ fn settle(
         return false;
     };
     {
-        let mut faces = FACES.lock().expect("chosen faces");
+        let mut faces = lock_state(&FACES);
         for &block in blocks {
             if !faces.contains(&(block, id)) {
                 faces.push((block, id));
             }
         }
     }
-    let mut chosen = CHOSEN.lock().expect("chosen fonts");
+    let mut chosen = lock_state(&CHOSEN);
     for c in chars {
         if let Ok(at) = chosen.binary_search_by_key(&c, |&(known, _)| known) {
             chosen[at].1 = Some(family);
@@ -617,7 +625,7 @@ fn settle(
 
 /// `ask` for each of `items`, a few at a time on threads of their own when
 /// there are several, as each may wait on a program: the answers in order.
-fn each_at_once<T: Sync, A: Send>(items: &[T], ask: impl Fn(&T) -> A + Sync) -> Vec<A> {
+fn each_at_once<T: Sync, A: Send + Default>(items: &[T], ask: impl Fn(&T) -> A + Sync) -> Vec<A> {
     if items.len() < 2 {
         return items.iter().map(ask).collect();
     }
@@ -629,12 +637,20 @@ fn each_at_once<T: Sync, A: Send>(items: &[T], ask: impl Fn(&T) -> A + Sync) -> 
     std::thread::scope(|scope| {
         let parts: Vec<_> = items
             .chunks(share)
-            .map(|part| scope.spawn(move || part.iter().map(ask).collect::<Vec<_>>()))
+            .map(|part| {
+                let len = part.len();
+                let handle = scope.spawn(move || part.iter().map(ask).collect::<Vec<_>>());
+                (len, handle)
+            })
             .collect();
-        parts
-            .into_iter()
-            .flat_map(|part| part.join().expect("a font lookup"))
-            .collect()
+        let mut results = Vec::with_capacity(items.len());
+        for (len, part) in parts {
+            match part.join() {
+                Ok(answers) => results.extend(answers),
+                Err(_) => results.extend(std::iter::repeat_with(A::default).take(len)),
+            }
+        }
+        results
     })
 }
 
@@ -648,7 +664,7 @@ fn each_at_once<T: Sync, A: Send>(items: &[T], ask: impl Fn(&T) -> A + Sync) -> 
 pub fn shape_again() {
     font_system()
         .write()
-        .expect("font system")
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .load_font(Cow::Owned(vec![0]));
 }
 
@@ -660,7 +676,7 @@ static FACES: Mutex<Vec<(u32, cosmic_text::fontdb::ID)>> = Mutex::new(Vec::new()
 /// chosen, a few at most.
 fn intern(family: &str) -> &'static str {
     static NAMES: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
-    let mut names = NAMES.lock().expect("family names");
+    let mut names = lock_state(&NAMES);
     if let Some(name) = names.iter().find(|name| **name == family) {
         return name;
     }
@@ -683,7 +699,9 @@ fn load_face(
     chars: &[char],
 ) -> Option<cosmic_text::fontdb::ID> {
     use cosmic_text::fontdb::{Language, Stretch, Style};
-    let mut system = font_system().write().expect("font system");
+    let mut system = font_system()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let db = system.raw().db_mut();
     let path = std::path::Path::new(file);
     let known = |db: &cosmic_text::fontdb::Database| {
@@ -972,11 +990,13 @@ pub fn name_font(family: Option<&'static str>, weight: u16) -> Font {
         };
     };
     static LOADED: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
-    let mut loaded = LOADED.lock().expect("loaded name fonts");
+    let mut loaded = lock_state(&LOADED);
     if !loaded.contains(&family) {
         loaded.push(family);
         if let Some(bytes) = name_font_bytes(family) {
-            let mut system = font_system().write().expect("font system");
+            let mut system = font_system()
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             // `db_mut` also forgets the matches cosmic-text cached.
             system
                 .raw()
@@ -1153,7 +1173,7 @@ pub fn load_theme_font(bytes: Vec<u8>) -> Result<ThemeFont, ThemeFontError> {
     // fallible above because a data folder may be damaged after that check.
     font_system()
         .write()
-        .expect("font system")
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .raw()
         .db_mut()
         .load_font_source(cosmic_text::fontdb::Source::Binary(Arc::new(bytes)));

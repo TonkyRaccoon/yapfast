@@ -196,7 +196,7 @@ impl Drop for FullSpeed {
     }
 }
 
-static WINDOWS_EFFECTS: AtomicBool = AtomicBool::new(false);
+static WINDOWS_EFFECTS: AtomicBool = AtomicBool::new(true);
 
 /// Lets Windows run its microphone effects, a driver's noise suppression or
 /// beamforming, on microphones that open from now on, and on a call's within

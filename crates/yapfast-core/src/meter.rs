@@ -74,20 +74,48 @@ impl Drop for InputMeter {
 const RATE: u32 = 16_000;
 const CHUNK: usize = RATE as usize / 50;
 
-fn measure(microphone: Option<&str>, shared: &Shared) -> anyhow::Result<()> {
+fn open_input(microphone: Option<&str>) -> anyhow::Result<Input<i16>> {
     use anyhow::Context;
-    let mut input = Input::<i16>::open(
+    match Input::<i16>::open(
         microphone,
         "Input level",
         RATE,
         1,
         Duration::from_millis(20),
-    )
-    .context("could not open the microphone")?;
+    ) {
+        Ok(input) => Ok(input),
+        Err(_) if microphone.is_some() => {
+            Input::<i16>::open(None, "Input level", RATE, 1, Duration::from_millis(20))
+                .context("could not open the microphone")
+        }
+        Err(error) => Err(error).context("could not open the microphone"),
+    }
+}
+
+fn measure(microphone: Option<&str>, shared: &Shared) -> anyhow::Result<()> {
+    let mut input = open_input(microphone)?;
     let mut chunk = [0i16; CHUNK];
     let mut shown = 0.0f32;
+    let mut failures = 0u8;
     while !shared.stop.load(Ordering::Relaxed) {
-        input.read(&mut chunk).context("the microphone stopped")?;
+        if let Err(error) = input.read(&mut chunk) {
+            if shared.stop.load(Ordering::Relaxed) {
+                break;
+            }
+            failures += 1;
+            if failures >= 3 {
+                return Err(error.context("the microphone stopped"));
+            }
+            std::thread::sleep(Duration::from_millis(250));
+            if shared.stop.load(Ordering::Relaxed) {
+                break;
+            }
+            if let Ok(reopened) = open_input(microphone) {
+                input = reopened;
+            }
+            continue;
+        }
+        failures = 0;
         let power = chunk
             .iter()
             .map(|sample| f32::from(*sample) / 32768.0)

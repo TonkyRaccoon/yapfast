@@ -73,6 +73,7 @@ fn catalog(system: &mut cosmic_text::FontSystem) -> &'static [Category] {
     if let Some(catalog) = CATALOG.get() {
         return catalog;
     }
+    let mut probe = paint::EmojiProbe::new(system);
     let catalog = emojis::Group::iter()
         .map(|group| {
             let (icon, name) = names::category(group);
@@ -80,7 +81,7 @@ fn catalog(system: &mut cosmic_text::FontSystem) -> &'static [Category] {
                 .emojis()
                 .filter(|emoji| {
                     emoji.unicode_version() <= names::NEWEST
-                        && paint::has_emoji(system, emoji.as_str())
+                        && probe.has_emoji(system, emoji.as_str())
                 })
                 .map(emojis::Emoji::as_str)
                 .collect();
@@ -90,7 +91,7 @@ fn catalog(system: &mut cosmic_text::FontSystem) -> &'static [Category] {
                         .iter()
                         .rev()
                         .map(|&(_, glyph)| glyph)
-                        .filter(|glyph| paint::has_emoji(system, glyph)),
+                        .filter(|glyph| probe.has_emoji(system, glyph)),
                 );
             }
             Category { icon, name, emoji }
@@ -102,7 +103,7 @@ fn catalog(system: &mut cosmic_text::FontSystem) -> &'static [Category] {
 fn shared_catalog() -> &'static [Category] {
     let mut system = iced::advanced::graphics::text::font_system()
         .write()
-        .expect("font system");
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     catalog(system.raw())
 }
 
@@ -319,6 +320,7 @@ impl Picker {
             sets,
         } = lists;
         let starred: HashSet<&str> = favorites.iter().map(|(key, _)| key.as_str()).collect();
+        let starred_custom = favorites.iter().any(|(key, _)| key.contains(':'));
         let custom: HashMap<&str, &CustomEmoji> = sets
             .iter()
             .flat_map(|set| &set.emoji)
@@ -356,7 +358,12 @@ impl Picker {
             }
             for (index, (face, usable)) in cells.into_iter().enumerate() {
                 let (column, line) = (index % columns, index / columns);
-                let favorite = starred.contains(face.key().as_str());
+                let favorite = match &face {
+                    Face::Unicode(key) => starred.contains(key),
+                    Face::Custom(emoji) => {
+                        starred_custom && starred.contains(names::custom_key(emoji).as_str())
+                    }
+                };
                 grid.place(
                     Rectangle::new(
                         iced::Point::new(INSET + column as f32 * CELL, top + line as f32 * CELL),
@@ -381,7 +388,7 @@ impl Picker {
             let mut cells: Vec<(Face, bool)> = sets
                 .iter()
                 .flat_map(|set| &set.emoji)
-                .filter(|emoji| emoji.text.to_lowercase().contains(&query))
+                .filter(|emoji| crate::contains_lowercase(&emoji.text, &query))
                 .map(|emoji| (Face::Custom(emoji.clone()), emoji.usable))
                 .collect();
             cells.extend(

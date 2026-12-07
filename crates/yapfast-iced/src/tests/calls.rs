@@ -151,11 +151,17 @@ fn a_chosen_device_that_went_away_shows_as_not_connected() {
     // The default entry's id names the default it had; it stays the default.
     let pulse = [
         device("name:default: Headset", "default: Headset"),
+        device("name:default-comm: Headset", "Default Communication - Headset"),
         device("name:Headset", "Headset"),
     ];
     let (rows, index) = device_rows(&pulse, Some("name:default: Built-in"));
-    assert_eq!(rows, ["Default (Headset)", "Headset"]);
+    assert_eq!(
+        rows,
+        ["Default (Headset)", "Default Communication - Headset", "Headset"]
+    );
     assert_eq!(index, Some(0));
+    let (_, comm_index) = device_rows(&pulse, Some("name:default-comm: Other"));
+    assert_eq!(comm_index, Some(1));
     assert_eq!(device_rows(&[], None), (vec![], None), "nothing to choose");
     assert_eq!(device_rows(&both, None).1, Some(0), "the default, first");
 }
